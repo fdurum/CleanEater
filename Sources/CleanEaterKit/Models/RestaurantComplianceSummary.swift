@@ -64,11 +64,14 @@ public struct CleanRestaurantResult: Identifiable, Hashable, Sendable, Codable {
     public var ratingCount: Int?
     /// Google price level, 0 (free) to 4 (very expensive).
     public var priceLevel: Int?
+    /// Google Maps page for the place, where its reviews are.
+    public var googleMapsURL: URL?
 
     /// The Google-sourced fields together.
     public var placeDetails: PlaceDetails {
-        get { PlaceDetails(cuisine: cuisine, rating: rating, ratingCount: ratingCount, priceLevel: priceLevel) }
+        get { PlaceDetails(cuisine: cuisine, rating: rating, ratingCount: ratingCount, priceLevel: priceLevel, googleMapsURL: googleMapsURL) }
         set {
+            googleMapsURL = newValue.googleMapsURL
             cuisine = newValue.cuisine
             rating = newValue.rating
             ratingCount = newValue.ratingCount

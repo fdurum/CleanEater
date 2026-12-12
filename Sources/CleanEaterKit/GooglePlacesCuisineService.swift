@@ -8,12 +8,15 @@ public struct PlaceDetails: Codable, Hashable, Sendable {
     public var ratingCount: Int?
     /// 0 (free) to 4 (very expensive).
     public var priceLevel: Int?
+    /// The place's own Google Maps page (rating, reviews, photos).
+    public var googleMapsURL: URL?
 
-    public init(cuisine: String? = nil, rating: Double? = nil, ratingCount: Int? = nil, priceLevel: Int? = nil) {
+    public init(cuisine: String? = nil, rating: Double? = nil, ratingCount: Int? = nil, priceLevel: Int? = nil, googleMapsURL: URL? = nil) {
         self.cuisine = cuisine
         self.rating = rating
         self.ratingCount = ratingCount
         self.priceLevel = priceLevel
+        self.googleMapsURL = googleMapsURL
     }
 }
 
@@ -47,7 +50,7 @@ public struct GooglePlacesCuisineService: Sendable {
     }
 
     private func fetchDetails(for place: PlaceCandidate) async throws -> PlaceDetails {
-        let textQuery = [YelpLink.cleanedName(place.name), place.streetAddress, place.city, "WA"]
+        let textQuery = [GoogleMapsLink.cleanedName(place.name), place.streetAddress, place.city, "WA"]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -64,7 +67,7 @@ public struct GooglePlacesCuisineService: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
-        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location,places.rating,places.userRatingCount,places.priceLevel", forHTTPHeaderField: "X-Goog-FieldMask")
+        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri", forHTTPHeaderField: "X-Goog-FieldMask")
         request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await session.data(for: request)
@@ -82,7 +85,8 @@ public struct GooglePlacesCuisineService: Sendable {
             cuisine: Self.label(primaryType: match.primaryType, displayName: match.primaryTypeDisplayName?.text),
             rating: match.rating,
             ratingCount: match.userRatingCount,
-            priceLevel: match.priceLevel.flatMap(Self.priceLevels.firstIndex(of:))
+            priceLevel: match.priceLevel.flatMap(Self.priceLevels.firstIndex(of:)),
+            googleMapsURL: match.googleMapsUri.flatMap(URL.init(string:))
         )
     }
 
@@ -134,6 +138,7 @@ public struct GooglePlacesCuisineService: Sendable {
             let rating: Double?
             let userRatingCount: Int?
             let priceLevel: String?
+            let googleMapsUri: String?
         }
         struct LocalizedText: Decodable { let text: String }
         struct LatLng: Decodable { let latitude: Double; let longitude: Double }

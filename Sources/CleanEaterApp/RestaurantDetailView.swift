@@ -78,9 +78,9 @@ struct RestaurantDetailView: View {
                     }
                 }
 
-                if let yelpURL = YelpLink.searchURL(name: result.place.name, address: result.place.streetAddress, city: result.place.city) {
-                    Link(destination: yelpURL) {
-                        Label("Find on Yelp", systemImage: "arrow.up.forward.square")
+                if let googleURL = GoogleMapsLink.url(for: result) {
+                    Link(destination: googleURL) {
+                        Label("Google Reviews", systemImage: "arrow.up.forward.square")
                     }
                 }
 

@@ -41,9 +41,8 @@ public enum KingCountyLink {
     }
 }
 
-/// Builds a Yelp search for a business by name and address. No API key needed; the
-/// business itself is almost always the first result.
-public enum YelpLink {
+/// Links to a restaurant's Google Maps page, where its rating and reviews are.
+public enum GoogleMapsLink {
     /// King County prefixes some chain locations with a store code, e.g. "#807 TUTTA BELLA".
     private static let leadingStoreCode = try! NSRegularExpression(pattern: "^#?\\d+\\s+")
 
@@ -57,19 +56,18 @@ public enum YelpLink {
         )
     }
 
-    public static func searchURL(name: String, address: String?, city: String?) -> URL? {
-        let cleanName = cleanedName(name)
-        guard !cleanName.isEmpty else { return nil }
-
-        let location = [address, city, "WA"]
+    /// Google's own link for the place when we have it; otherwise a Google Maps search
+    /// for the name and address.
+    public static func url(for result: CleanRestaurantResult) -> URL? {
+        if let direct = result.googleMapsURL { return direct }
+        let query = [cleanedName(result.place.name), result.place.streetAddress, result.place.city, "WA"]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
-
-        var components = URLComponents(string: "https://www.yelp.com/search")!
+        var components = URLComponents(string: "https://www.google.com/maps/search/")!
         components.queryItems = [
-            URLQueryItem(name: "find_desc", value: cleanName),
-            URLQueryItem(name: "find_loc", value: location),
+            URLQueryItem(name: "api", value: "1"),
+            URLQueryItem(name: "query", value: query),
         ]
         return components.url
     }

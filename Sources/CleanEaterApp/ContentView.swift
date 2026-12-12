@@ -355,12 +355,13 @@ struct ContentView: View {
                            let reportURL = KingCountyLink.inspectionReportURL(businessID: businessID) {
                             Link("Report", destination: reportURL)
                         }
-                        if let yelpURL = YelpLink.searchURL(name: result.place.name, address: result.place.streetAddress, city: result.place.city) {
-                            Link("Yelp", destination: yelpURL)
+                        if let googleURL = GoogleMapsLink.url(for: result) {
+                            Link("Reviews", destination: googleURL)
+                                .help("Open on Google Maps")
                         }
                     }
                 }
-                .width(90)
+                .width(110)
             }
             .contextMenu(forSelectionType: CleanRestaurantResult.ID.self) { ids in
                 if let id = ids.first, ids.count == 1 {
