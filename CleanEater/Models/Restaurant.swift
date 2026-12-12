@@ -25,19 +25,36 @@ struct Restaurant: Identifiable, Hashable, Codable, Sendable {
     /// otherwise King County's without chain store numbers.
     var publicName: String {
         if let name = google?.name, !name.isEmpty { return name }
-        return kingCountyNameWithoutStoreNumber
+        return kingCountyName
     }
 
-    /// For display: Google's name, or King County's all-caps name in title case
-    /// ("PI VEGAN PIZZERIA" → "Pi Vegan Pizzeria").
+    /// For display: Google's name, or King County's all-caps name in title case without
+    /// legal suffixes ("EL GAUCHO SEATTLE LLC" → "El Gaucho Seattle").
     var displayName: String {
         if let name = google?.name, !name.isEmpty { return name }
-        return kingCountyNameWithoutStoreNumber.localizedCapitalized
+        return kingCountyName.localizedCapitalized
     }
 
-    /// "#807 TUTTA BELLA" → "TUTTA BELLA", "SHAKE SHACK #1264" → "SHAKE SHACK".
-    private var kingCountyNameWithoutStoreNumber: String {
+    /// "3650 WALLINGFORD AVE N, SEATTLE" → "3650 Wallingford Ave N, Seattle": title case,
+    /// keeping compass directions in capitals and ordinals like "45th" lowercase.
+    var displayAddress: String? {
+        guard let address else { return nil }
+        let street = address.split(separator: " ").map { word -> String in
+            let text = String(word)
+            let bare = text.trimmingCharacters(in: .punctuationCharacters).uppercased()
+            if ["N", "S", "E", "W", "NE", "NW", "SE", "SW"].contains(bare) { return text.uppercased() }
+            if text.contains(where: \.isNumber) { return text.lowercased() }
+            return text.localizedCapitalized
+        }.joined(separator: " ")
+        return [street, city?.localizedCapitalized].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// King County's name without chain store numbers or legal suffixes:
+    /// "#807 TUTTA BELLA" → "TUTTA BELLA", "SHAKE SHACK #1264" → "SHAKE SHACK",
+    /// "EL GAUCHO SEATTLE LLC" → "EL GAUCHO SEATTLE".
+    private var kingCountyName: String {
         name.replacingOccurrences(of: #"^#\s*\d+\s+|\s+#\s*[\d-]+$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"[,.]?\s+(LLC|L\.L\.C\.|INC|CORP|CO|LTD)\.?$"#, with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: .whitespaces)
     }
 
@@ -75,4 +92,7 @@ struct GoogleDetails: Hashable, Codable, Sendable {
     var googleName: String?
 
     var name: String? { googleName }
+
+    /// Saved before the app asked Google for the name and link.
+    var hasOutdatedCacheFormat: Bool { rating != nil && googleName == nil }
 }

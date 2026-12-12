@@ -193,6 +193,9 @@ actor GoogleDetailsCache {
 
     func details(for id: String) -> GoogleDetails? {
         guard let entry = entries[id], entry.fetched.timeIntervalSinceNow > -Self.maxAge else { return nil }
+        // Answers saved before the app asked for the name and link have a rating but
+        // neither; ask again so those restaurants get Google's name and direct link.
+        if entry.details.rating != nil, entry.details.googleName == nil { return nil }
         return entry.details
     }
 

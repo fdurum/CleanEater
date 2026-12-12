@@ -14,15 +14,20 @@ enum ExternalLinks {
     }
 
     /// The place's own Google Maps page (rating, reviews) when Google gave us one,
-    /// otherwise a Google Maps search for it.
+    /// otherwise a Google Maps search for it. Kept short, since it ends up in messages.
     static func googleMaps(for restaurant: Restaurant) -> URL? {
-        if let direct = restaurant.google?.googleMapsURL { return direct }
-        var components = URLComponents(string: "https://www.google.com/maps/search/")!
-        components.queryItems = [
-            URLQueryItem(name: "api", value: "1"),
-            URLQueryItem(name: "query", value: "\(restaurant.publicName), \(restaurant.searchLocation)"),
-        ]
-        return components.url
+        if let direct = restaurant.google?.googleMapsURL,
+           var components = URLComponents(url: direct, resolvingAgainstBaseURL: false) {
+            // Only the place ID matters; Google appends a long tracking parameter.
+            components.queryItems = components.queryItems?.filter { $0.name == "cid" }
+            return components.url ?? direct
+        }
+        // A readable search link: "https://maps.google.com/?q=Swel+Restaurant+3417+Evanston+Ave+N+Seattle+WA".
+        let words = "\(restaurant.displayName) \(restaurant.displayAddress ?? "") WA"
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
+            .filter { !$0.isEmpty }
+        let query = words.compactMap { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) }.joined(separator: "+")
+        return URL(string: "https://maps.google.com/?q=\(query)")
     }
 
     /// A Yelp search, which usually puts the restaurant first. Yelp has no free way to
