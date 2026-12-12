@@ -20,6 +20,8 @@ enum SettingsKey {
     static let minimumRating = "minimumRating"
     /// Which Google price levels to show, stored as digits 1–4, e.g. "12".
     static let priceLevels = "priceLevels"
+    /// The map shows only pinned restaurants.
+    static let mapPinnedOnly = "mapPinnedOnly"
     /// Changes whenever the Google Places key is saved (the key itself is in the Keychain).
     static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
 }

@@ -11,6 +11,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.requireFullHistory) private var requireFullHistory = SettingsDefault.requireFullHistory
     @AppStorage(SettingsKey.minimumRating) private var minimumRating = SettingsDefault.minimumRating
     @AppStorage(SettingsKey.priceLevels) private var priceLevels = SettingsDefault.priceLevels
+    @AppStorage(SettingsKey.mapPinnedOnly) private var mapPinnedOnly = false
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googlePlacesKeyRevision = ""
     @State private var hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
 
@@ -154,7 +155,8 @@ struct ContentView: View {
                 case .map:
                     RestaurantMapView(
                         viewModel: viewModel,
-                        results: displayedResults,
+                        results: mapPinnedOnly ? pinnedStore.pinned : displayedResults,
+                        pinnedOnly: $mapPinnedOnly,
                         pinnedIDs: pinnedStore.pinnedIDs,
                         onTogglePin: togglePin,
                         lookbackYears: lookbackYears,

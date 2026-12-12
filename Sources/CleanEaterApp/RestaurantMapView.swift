@@ -9,6 +9,7 @@ import SwiftUI
 struct RestaurantMapView: View {
     @ObservedObject var viewModel: SearchViewModel
     let results: [CleanRestaurantResult]
+    @Binding var pinnedOnly: Bool
     let pinnedIDs: Set<String>
     let onTogglePin: (CleanRestaurantResult.ID) -> Void
     let lookbackYears: Int
@@ -72,7 +73,11 @@ struct RestaurantMapView: View {
                 banner {
                     HStack(spacing: 8) {
                         searchThisAreaButton
-                        if viewModel.browseWasTruncated {
+                        Divider().frame(height: 14)
+                        Toggle("Pinned Only", isOn: $pinnedOnly)
+                            .toggleStyle(.checkbox)
+                            .help("Show only your pinned restaurants. Your search results come back when you uncheck this.")
+                        if viewModel.browseWasTruncated, !pinnedOnly {
                             Divider().frame(height: 14)
                             Text("Too many to show all — zoom in")
                                 .font(.caption)
@@ -96,6 +101,8 @@ struct RestaurantMapView: View {
         Button {
             guard let visibleRegion else { return }
             let bounds = visibleRegion.bounds
+            // Searching only makes sense with the results visible.
+            pinnedOnly = false
             Task {
                 await viewModel.browse(bounds: bounds, lookbackYears: lookbackYears)
             }
