@@ -239,7 +239,7 @@ struct ContentView: View {
 
     private func subtitle(_ results: [Restaurant]) -> String {
         guard store.hasData else { return "" }
-        let count: String
+        var count: String
         switch source {
         case .pinned:
             let total = pins.restaurants.count
@@ -251,7 +251,6 @@ struct ContentView: View {
         case .area:
             count = "\(results.count) on the map"
         }
-        var count = count
         if let servingQuery {
             count += isSearchingGoogle
                 ? " \u{00b7} asking Google about \u{201c}\(servingQuery)\u{201d}\u{2026}"
