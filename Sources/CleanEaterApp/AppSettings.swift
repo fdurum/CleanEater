@@ -18,6 +18,8 @@ enum SettingsKey {
     static let requireFullHistory = "requireFullHistory"
     /// Minimum Google rating to show; 0 means any.
     static let minimumRating = "minimumRating"
+    /// Which Google price levels to show, stored as digits 1–4, e.g. "12".
+    static let priceLevels = "priceLevels"
     /// Changes whenever the Google Places key is saved (the key itself is in the Keychain).
     static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
 }
@@ -29,6 +31,7 @@ enum SettingsDefault {
     static let riskCategories = "123"
     static let requireFullHistory = true
     static let minimumRating = 0.0
+    static let priceLevels = "1234"
 }
 
 /// Remembers where the map was last left, so it reopens there after the map view is

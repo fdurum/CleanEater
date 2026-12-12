@@ -10,6 +10,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
     @AppStorage(SettingsKey.requireFullHistory) private var requireFullHistory = SettingsDefault.requireFullHistory
     @AppStorage(SettingsKey.minimumRating) private var minimumRating = SettingsDefault.minimumRating
+    @AppStorage(SettingsKey.priceLevels) private var priceLevels = SettingsDefault.priceLevels
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googlePlacesKeyRevision = ""
     @State private var hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
 
@@ -19,8 +20,8 @@ struct ContentView: View {
     @State private var cameraPosition: MapCameraPosition = .region(SavedMapRegion.load() ?? RestaurantMapView.initialRegion)
     @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? RestaurantMapView.initialRegion
 
-    /// Results Google is asked about: everything passing the filters except rating,
-    /// since ratings only arrive from those lookups.
+    /// Results Google is asked about: everything passing the filters except rating and
+    /// price, since those only arrive from the lookups.
     private var visibleResults: [CleanRestaurantResult] {
         viewModel.results.filter(passesNonRatingFilters)
     }
@@ -32,7 +33,34 @@ struct ContentView: View {
     }
 
     private func passesFilters(_ result: CleanRestaurantResult) -> Bool {
-        passesNonRatingFilters(result) && passesRatingFilter(result)
+        passesNonRatingFilters(result) && passesRatingFilter(result) && passesPriceFilter(result)
+    }
+
+    private var allPriceLevelsSelected: Bool {
+        (1...4).allSatisfy { priceLevels.contains(String($0)) }
+    }
+
+    /// Free counts as $. A place with no known price is only hidden once the filter is narrowed.
+    private func passesPriceFilter(_ result: CleanRestaurantResult) -> Bool {
+        guard let level = result.priceLevel else { return allPriceLevelsSelected }
+        return priceLevels.contains(String(max(level, 1)))
+    }
+
+    private func priceLevelBinding(_ level: Int) -> Binding<Bool> {
+        Binding(
+            get: { priceLevels.contains(String(level)) },
+            set: { isOn in
+                var selected = Set(priceLevels.map { String($0) })
+                if isOn { selected.insert(String(level)) } else { selected.remove(String(level)) }
+                priceLevels = selected.sorted().joined()
+            }
+        )
+    }
+
+    private var priceMenuTitle: String {
+        if allPriceLevelsSelected { return "Price: Any" }
+        let selected = (1...4).filter { priceLevels.contains(String($0)) }.map(GoogleLabels.priceSymbol)
+        return selected.isEmpty ? "Price: None" : "Price: \(selected.joined(separator: ", "))"
     }
 
     /// With a minimum set, places without a Google rating (yet) are hidden.
@@ -199,6 +227,14 @@ struct ContentView: View {
                     .help("Minimum Google user rating. Places without a rating are hidden while this is set.")
                 }
                 ToolbarItem(placement: .automatic) {
+                    Menu(priceMenuTitle) {
+                        ForEach(1...4, id: \.self) { level in
+                            Toggle(GoogleLabels.priceDescription(level), isOn: priceLevelBinding(level))
+                        }
+                    }
+                    .help("Google price level. Places without a known price are hidden once you narrow this.")
+                }
+                ToolbarItem(placement: .automatic) {
                     Toggle("Full History Only", isOn: $requireFullHistory)
                         .toggleStyle(.checkbox)
                         .help("Hide places first inspected after the lookback window began, such as newly opened restaurants, whose record doesn't cover the whole window yet.")
@@ -336,7 +372,7 @@ struct ContentView: View {
 
     private var emptyStateDescription: String {
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk or Rating filter to see more."
+        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk, Rating or Price filter to see more."
     }
 }
 
