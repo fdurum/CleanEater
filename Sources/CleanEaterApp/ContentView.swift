@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
     @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
 
+    @State private var sortOrder: [KeyPathComparator<CleanRestaurantResult>] = []
     @State private var showInspector = false
     @State private var viewMode: ResultsViewMode = .map
     @State private var cameraPosition: MapCameraPosition = .region(RestaurantMapView.initialRegion)
@@ -133,22 +134,22 @@ struct ContentView: View {
                 description: Text(emptyStateDescription)
             )
         } else {
-            Table(visibleResults, selection: $viewModel.selection) {
-                TableColumn("Name") { result in
+            Table(visibleResults.sorted(using: sortOrder), selection: $viewModel.selection, sortOrder: $sortOrder) {
+                TableColumn("Name", value: \.sortName) { result in
                     Text(result.place.name)
                 }
-                TableColumn("Address") { result in
+                TableColumn("Address", value: \.sortAddress) { result in
                     Text(result.place.streetAddress ?? "—")
                         .foregroundStyle(.secondary)
                 }
-                TableColumn("Status") { result in
+                TableColumn("Status", value: \.sortStatus) { result in
                     StatusBadge(summary: result.summary)
                 }
-                TableColumn("Risk") { result in
+                TableColumn("Risk", value: \.sortRisk) { result in
                     Text(result.riskCategory.map(RiskCategoryLabel.numeral) ?? "—")
                 }
                 .width(40)
-                TableColumn("Inspections") { result in
+                TableColumn("Inspections", value: \.summary.inspectionCount) { result in
                     Text("\(result.summary.inspectionCount)")
                 }
                 TableColumn("Report") { result in
@@ -166,6 +167,16 @@ struct ContentView: View {
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
         return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d} or widen the Risk filter to see more."
     }
+}
+
+/// Non-optional, comparable values for the list's sortable columns.
+private extension CleanRestaurantResult {
+    var sortName: String { place.name }
+    var sortAddress: String { place.streetAddress ?? "" }
+    /// Clean first, then by number of violations.
+    var sortStatus: Int { summary.isClean ? 0 : 1 + summary.violationCount }
+    /// Unknown sorts below Category I.
+    var sortRisk: Int { riskCategory ?? 0 }
 }
 
 enum RiskCategoryLabel {
