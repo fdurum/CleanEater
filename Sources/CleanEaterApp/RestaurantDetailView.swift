@@ -27,6 +27,9 @@ struct RestaurantDetailView: View {
                 Divider()
 
                 VStack(alignment: .leading, spacing: 8) {
+                    if let cuisine = result.cuisine {
+                        detailRow(label: "Cuisine", value: cuisine)
+                    }
                     detailRow(label: "Inspections", value: "\(result.summary.inspectionCount) since this app's lookback window began")
                     detailRow(label: "Violations", value: "\(result.summary.violationCount)")
                     if let riskCategory = result.riskCategory {
@@ -50,9 +53,15 @@ struct RestaurantDetailView: View {
                     }
                 }
 
+                if let yelpURL = YelpLink.searchURL(name: result.place.name, address: result.place.streetAddress, city: result.place.city) {
+                    Link(destination: yelpURL) {
+                        Label("Find on Yelp", systemImage: "arrow.up.forward.square")
+                    }
+                }
+
                 Spacer()
 
-                Text("Source: King County Food Establishment Inspection Data")
+                Text("Sources: King County Food Establishment Inspection Data; cuisine from OpenStreetMap")
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
             }

@@ -40,3 +40,32 @@ public enum KingCountyLink {
         return URL(string: "https://experience.arcgis.com/experience/\(experienceAppID)/page/Home-Page#data_s=\(encodedWhereClause)&zoom_to_selection=true")
     }
 }
+
+/// Builds a Yelp search for a business by name and address. No API key needed; the
+/// business itself is almost always the first result.
+public enum YelpLink {
+    /// King County prefixes some chain locations with a store code, e.g. "#807 TUTTA BELLA".
+    private static let leadingStoreCode = try! NSRegularExpression(pattern: "^#?\\d+\\s+")
+
+    public static func searchURL(name: String, address: String?, city: String?) -> URL? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = leadingStoreCode.stringByReplacingMatches(
+            in: trimmed,
+            range: NSRange(trimmed.startIndex..., in: trimmed),
+            withTemplate: ""
+        )
+        guard !cleanName.isEmpty else { return nil }
+
+        let location = [address, city, "WA"]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+
+        var components = URLComponents(string: "https://www.yelp.com/search")!
+        components.queryItems = [
+            URLQueryItem(name: "find_desc", value: cleanName),
+            URLQueryItem(name: "find_loc", value: location),
+        ]
+        return components.url
+    }
+}

@@ -138,6 +138,10 @@ struct ContentView: View {
                 TableColumn("Name", value: \.sortName) { result in
                     Text(result.place.name)
                 }
+                TableColumn("Cuisine", value: \.sortCuisine) { result in
+                    Text(result.cuisine ?? "—")
+                        .foregroundStyle(result.cuisine == nil ? .tertiary : .primary)
+                }
                 TableColumn("Address", value: \.sortAddress) { result in
                     Text(result.place.streetAddress ?? "—")
                         .foregroundStyle(.secondary)
@@ -152,13 +156,18 @@ struct ContentView: View {
                 TableColumn("Inspections", value: \.summary.inspectionCount) { result in
                     Text("\(result.summary.inspectionCount)")
                 }
-                TableColumn("Report") { result in
-                    if let businessID = result.summary.businessID,
-                       let reportURL = KingCountyLink.inspectionReportURL(businessID: businessID) {
-                        Link("View", destination: reportURL)
+                TableColumn("Links") { result in
+                    HStack(spacing: 10) {
+                        if let businessID = result.summary.businessID,
+                           let reportURL = KingCountyLink.inspectionReportURL(businessID: businessID) {
+                            Link("Report", destination: reportURL)
+                        }
+                        if let yelpURL = YelpLink.searchURL(name: result.place.name, address: result.place.streetAddress, city: result.place.city) {
+                            Link("Yelp", destination: yelpURL)
+                        }
                     }
                 }
-                .width(60)
+                .width(90)
             }
         }
     }
@@ -173,6 +182,8 @@ struct ContentView: View {
 private extension CleanRestaurantResult {
     var sortName: String { place.name }
     var sortAddress: String { place.streetAddress ?? "" }
+    /// Unknown cuisine sorts after every known one.
+    var sortCuisine: String { cuisine ?? "\u{FFFF}" }
     /// Clean first, then by number of violations.
     var sortStatus: Int { summary.isClean ? 0 : 1 + summary.violationCount }
     /// Unknown sorts below Category I.

@@ -48,12 +48,15 @@ public struct CleanRestaurantResult: Identifiable, Hashable, Sendable {
     public let summary: RestaurantComplianceSummary
     /// King County's risk category, 1 (lowest) to 3 (highest), when known.
     public let riskCategory: Int?
+    /// Cuisine from OpenStreetMap (e.g. "Thai, Vietnamese"), when a match was found.
+    public let cuisine: String?
 
     public var id: String { place.id }
 
-    public init(place: PlaceCandidate, summary: RestaurantComplianceSummary, riskCategory: Int? = nil) {
+    public init(place: PlaceCandidate, summary: RestaurantComplianceSummary, riskCategory: Int? = nil, cuisine: String? = nil) {
         self.place = place
         self.summary = summary
         self.riskCategory = riskCategory
+        self.cuisine = cuisine
     }
 }

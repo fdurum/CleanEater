@@ -7,6 +7,7 @@ public final class ComplianceSearchService {
     private let placeSearch: PlaceSearching
     private let inspectionService: KingCountyInspectionServiceProtocol
     private let businessMap: KingCountyBusinessMapService
+    private let cuisineService: OpenStreetMapCuisineService
     private let lookbackYears: Int
     private let now: @Sendable () -> Date
 
@@ -14,12 +15,14 @@ public final class ComplianceSearchService {
         placeSearch: PlaceSearching,
         inspectionService: KingCountyInspectionServiceProtocol,
         businessMap: KingCountyBusinessMapService = KingCountyBusinessMapService(),
+        cuisineService: OpenStreetMapCuisineService = OpenStreetMapCuisineService(),
         lookbackYears: Int = 2,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.placeSearch = placeSearch
         self.inspectionService = inspectionService
         self.businessMap = businessMap
+        self.cuisineService = cuisineService
         self.lookbackYears = lookbackYears
         self.now = now
     }
@@ -51,7 +54,11 @@ public final class ComplianceSearchService {
     public func browseCleanRestaurants(in bounds: GeoBounds) async throws -> BrowseResult {
         let cutoff = cutoffDate()
         let (businesses, truncated) = try await businessMap.fetchBusinesses(in: bounds)
+        // Cuisine comes from OpenStreetMap in parallel with the inspection history.
+        // It's a nice-to-have: if OSM is slow or down, results still show without it.
+        async let cuisinesRequest = try? cuisineService.cuisines(for: businesses, in: bounds)
         let rows = try await inspectionService.fetchInspections(businessIDs: businesses.map(\.businessID), since: cutoff)
+        let cuisines = await cuisinesRequest ?? [:]
         let rowsByBusiness = Dictionary(grouping: rows) { $0.businessID ?? "" }
 
         let results = businesses.map { business -> CleanRestaurantResult in
@@ -73,7 +80,8 @@ public final class ComplianceSearchService {
                     businessID: business.businessID,
                     lastGrade: summary.lastGrade
                 ),
-                riskCategory: business.riskCategory
+                riskCategory: business.riskCategory,
+                cuisine: cuisines[business.businessID]
             )
         }
         return BrowseResult(results: results, truncated: truncated)
