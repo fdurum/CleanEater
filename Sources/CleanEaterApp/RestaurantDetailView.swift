@@ -84,6 +84,12 @@ struct RestaurantDetailView: View {
                     }
                 }
 
+                if let yelpURL = YelpLink.searchURL(for: result) {
+                    Link(destination: yelpURL) {
+                        Label("Find on Yelp", systemImage: "arrow.up.forward.square")
+                    }
+                }
+
                 Spacer()
 
                 Text("Sources: King County Food Establishment Inspection Data; cuisine, rating and price from Google")

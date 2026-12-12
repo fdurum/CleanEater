@@ -10,8 +10,11 @@ public struct PlaceDetails: Codable, Hashable, Sendable {
     public var priceLevel: Int?
     /// The place's own Google Maps page (rating, reviews, photos).
     public var googleMapsURL: URL?
+    /// The name the place goes by publicly, per Google.
+    public var googleName: String?
 
-    public init(cuisine: String? = nil, rating: Double? = nil, ratingCount: Int? = nil, priceLevel: Int? = nil, googleMapsURL: URL? = nil) {
+    public init(cuisine: String? = nil, rating: Double? = nil, ratingCount: Int? = nil, priceLevel: Int? = nil, googleMapsURL: URL? = nil, googleName: String? = nil) {
+        self.googleName = googleName
         self.cuisine = cuisine
         self.rating = rating
         self.ratingCount = ratingCount
@@ -67,7 +70,7 @@ public struct GooglePlacesCuisineService: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
-        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri", forHTTPHeaderField: "X-Goog-FieldMask")
+        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location,places.rating,places.userRatingCount,places.priceLevel,places.googleMapsUri,places.displayName", forHTTPHeaderField: "X-Goog-FieldMask")
         request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await session.data(for: request)
@@ -86,7 +89,8 @@ public struct GooglePlacesCuisineService: Sendable {
             rating: match.rating,
             ratingCount: match.userRatingCount,
             priceLevel: match.priceLevel.flatMap(Self.priceLevels.firstIndex(of:)),
-            googleMapsURL: match.googleMapsUri.flatMap(URL.init(string:))
+            googleMapsURL: match.googleMapsUri.flatMap(URL.init(string:)),
+            googleName: match.displayName?.text
         )
     }
 
@@ -139,6 +143,7 @@ public struct GooglePlacesCuisineService: Sendable {
             let userRatingCount: Int?
             let priceLevel: String?
             let googleMapsUri: String?
+            let displayName: LocalizedText?
         }
         struct LocalizedText: Decodable { let text: String }
         struct LatLng: Decodable { let latitude: Double; let longitude: Double }

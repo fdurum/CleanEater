@@ -356,12 +356,16 @@ struct ContentView: View {
                             Link("Report", destination: reportURL)
                         }
                         if let googleURL = GoogleMapsLink.url(for: result) {
-                            Link("Reviews", destination: googleURL)
+                            Link("Google", destination: googleURL)
                                 .help("Open on Google Maps")
+                        }
+                        if let yelpURL = YelpLink.searchURL(for: result) {
+                            Link("Yelp", destination: yelpURL)
+                                .help("Search for it on Yelp")
                         }
                     }
                 }
-                .width(110)
+                .width(150)
             }
             .contextMenu(forSelectionType: CleanRestaurantResult.ID.self) { ids in
                 if let id = ids.first, ids.count == 1 {

@@ -66,12 +66,15 @@ public struct CleanRestaurantResult: Identifiable, Hashable, Sendable, Codable {
     public var priceLevel: Int?
     /// Google Maps page for the place, where its reviews are.
     public var googleMapsURL: URL?
+    /// The restaurant's public name per Google (King County's may be a legal name).
+    public var googleName: String?
 
     /// The Google-sourced fields together.
     public var placeDetails: PlaceDetails {
-        get { PlaceDetails(cuisine: cuisine, rating: rating, ratingCount: ratingCount, priceLevel: priceLevel, googleMapsURL: googleMapsURL) }
+        get { PlaceDetails(cuisine: cuisine, rating: rating, ratingCount: ratingCount, priceLevel: priceLevel, googleMapsURL: googleMapsURL, googleName: googleName) }
         set {
             googleMapsURL = newValue.googleMapsURL
+            googleName = newValue.googleName
             cuisine = newValue.cuisine
             rating = newValue.rating
             ratingCount = newValue.ratingCount

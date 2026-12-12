@@ -72,3 +72,25 @@ public enum GoogleMapsLink {
         return components.url
     }
 }
+
+/// A Yelp search for the restaurant. No API key needed; the business itself is usually
+/// the first result, though King County's legal names can throw it off.
+public enum YelpLink {
+    /// Uses Google's public name for the place when we have it, since King County's
+    /// record is often a legal or owner name that Yelp doesn't recognize.
+    public static func searchURL(for result: CleanRestaurantResult) -> URL? {
+        let name = result.googleName ?? GoogleMapsLink.cleanedName(result.place.name)
+        guard !name.isEmpty else { return nil }
+        let location = [result.place.streetAddress, result.place.city, "WA"]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+
+        var components = URLComponents(string: "https://www.yelp.com/search")!
+        components.queryItems = [
+            URLQueryItem(name: "find_desc", value: name),
+            URLQueryItem(name: "find_loc", value: location),
+        ]
+        return components.url
+    }
+}
