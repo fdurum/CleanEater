@@ -1,25 +1,53 @@
+import MapKit
 import SwiftUI
 
 struct ContentView: View {
     @StateObject private var viewModel = SearchViewModel()
-    @StateObject private var recentSearches = RecentSearchStore()
 
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
-    @AppStorage(SettingsKey.searchRadiusMiles) private var searchRadiusMiles = SettingsDefault.searchRadiusMiles
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
 
     @State private var showInspector = false
-    @State private var viewMode: ResultsViewMode = .list
+    @State private var viewMode: ResultsViewMode = .map
+    @State private var cameraPosition: MapCameraPosition = .region(RestaurantMapView.initialRegion)
+    @State private var visibleRegion: MKCoordinateRegion? = RestaurantMapView.initialRegion
 
     private var visibleResults: [CleanRestaurantResult] {
         showAllResults ? viewModel.results : viewModel.results.filter(\.summary.isClean)
     }
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            detail
+        NavigationStack {
+            Group {
+                switch viewMode {
+                case .list:
+                    resultsList
+                case .map:
+                    RestaurantMapView(
+                        viewModel: viewModel,
+                        results: visibleResults,
+                        lookbackYears: lookbackYears,
+                        cameraPosition: $cameraPosition,
+                        visibleRegion: $visibleRegion
+                    )
+                }
+            }
+            .navigationTitle("CleanEater")
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
+                    Picker("View", selection: $viewMode) {
+                        ForEach(ResultsViewMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                ToolbarItem(placement: .automatic) {
+                    Toggle("Show All Results", isOn: $showAllResults)
+                        .toggleStyle(.checkbox)
+                        .help("When off, only restaurants meeting the clean bar are shown.")
+                }
+            }
         }
         .inspector(isPresented: $showInspector) {
             if let selected = viewModel.selectedResult {
@@ -30,70 +58,6 @@ struct ContentView: View {
         }
         .onChange(of: viewModel.selection) { _, newValue in
             showInspector = newValue != nil
-        }
-    }
-
-    private var sidebar: some View {
-        List {
-            Section("Recent Searches") {
-                if recentSearches.searches.isEmpty {
-                    Text("Your searches will appear here.")
-                        .foregroundStyle(.secondary)
-                        .font(.callout)
-                }
-                ForEach(recentSearches.searches) { search in
-                    Button {
-                        viewModel.cuisineQuery = search.cuisineQuery
-                        viewModel.locationText = search.locationText
-                        runSearch()
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(search.cuisineQuery)
-                            Text(search.locationText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-                .onDelete { offsets in
-                    offsets.map { recentSearches.searches[$0] }.forEach(recentSearches.remove)
-                }
-            }
-        }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 220)
-    }
-
-    private var detail: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch viewMode {
-                case .list:
-                    searchBar
-                    Divider()
-                    resultsList
-                case .map:
-                    // No text query here — Map mode browses whatever area you pan to
-                    // via RestaurantMapView's own "Search This Area" button.
-                    RestaurantMapView(viewModel: viewModel, results: visibleResults, lookbackYears: lookbackYears)
-                }
-            }
-        }
-        .navigationTitle("CleanEater")
-        .toolbar {
-            ToolbarItem(placement: .automatic) {
-                Picker("View", selection: $viewMode) {
-                    ForEach(ResultsViewMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-            ToolbarItem(placement: .automatic) {
-                Toggle("Show All Results", isOn: $showAllResults)
-                    .toggleStyle(.checkbox)
-                    .help("When off, only restaurants meeting the clean bar are shown.")
-            }
         }
     }
 
@@ -110,30 +74,6 @@ struct ContentView: View {
         }
     }
 
-    private var searchBar: some View {
-        HStack {
-            TextField("What (e.g. Thai food)", text: $viewModel.cuisineQuery)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 160)
-            TextField("Where (e.g. Capitol Hill, Seattle)", text: $viewModel.locationText)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 200)
-            Button {
-                runSearch()
-            } label: {
-                if viewModel.isSearching {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Text("Search")
-                }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(viewModel.isSearching)
-        }
-        .padding()
-    }
-
     @ViewBuilder
     private var resultsList: some View {
         if let errorMessage = viewModel.errorMessage {
@@ -142,9 +82,15 @@ struct ContentView: View {
             } description: {
                 Text(errorMessage)
             }
-        } else if viewModel.results.isEmpty && !viewModel.isSearching {
+        } else if viewModel.results.isEmpty {
             ContentUnavailableView(
-                "Search for a Restaurant",
+                "Nothing Searched Yet",
+                systemImage: "map",
+                description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d} The results show up here too.")
+            )
+        } else if visibleResults.isEmpty {
+            ContentUnavailableView(
+                "No Clean Restaurants Here",
                 systemImage: "fork.knife",
                 description: Text(emptyStateDescription)
             )
@@ -175,20 +121,8 @@ struct ContentView: View {
     }
 
     private var emptyStateDescription: String {
-        if showAllResults {
-            return "No restaurants found for that search."
-        }
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        return "CleanEater shows only places with zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase), unless you turn on \u{201c}Show All Results.\u{201d}"
-    }
-
-    private func runSearch() {
-        Task {
-            await viewModel.search(lookbackYears: lookbackYears, radiusMiles: searchRadiusMiles)
-            if viewModel.errorMessage == nil {
-                recentSearches.record(cuisineQuery: viewModel.cuisineQuery, locationText: viewModel.locationText)
-            }
-        }
+        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d} to see them anyway."
     }
 }
 
