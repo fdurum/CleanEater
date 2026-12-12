@@ -10,9 +10,9 @@ struct RestaurantTable: View {
 
     var body: some View {
         Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name) { restaurant in
+            TableColumn("Name", value: \.displayName) { restaurant in
                 HStack(spacing: 4) {
-                    Text(restaurant.name)
+                    Text(restaurant.displayName)
                     if isPinned(restaurant.id) {
                         Image(systemName: "pin.fill")
                             .font(.caption)

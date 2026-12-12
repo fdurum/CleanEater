@@ -11,9 +11,10 @@ struct RestaurantDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(restaurant.name)
+                        Text(restaurant.displayName)
                             .font(.title2)
                             .fontWeight(.semibold)
+                            .textSelection(.enabled)
                         Spacer()
                         Button(action: togglePin) {
                             Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -25,6 +26,12 @@ struct RestaurantDetailView: View {
                     }
                     if let address = restaurant.address {
                         Text([address, restaurant.city].compactMap { $0 }.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    if restaurant.displayName.caseInsensitiveCompare(restaurant.name) != .orderedSame {
+                        Text("King County lists it as \(restaurant.name)")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }

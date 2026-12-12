@@ -21,12 +21,23 @@ struct Restaurant: Identifiable, Hashable, Codable, Sendable {
     var ratingCount: Int? { google?.ratingCount }
     var priceLevel: Int? { google?.priceLevel }
 
-    /// The name people know it by: Google's when available, otherwise King County's
-    /// without the store numbers chains carry ("#807 TUTTA BELLA", "SHAKE SHACK #1264").
+    /// The name people know it by, for searching other sites: Google's when available,
+    /// otherwise King County's without chain store numbers.
     var publicName: String {
         if let name = google?.name, !name.isEmpty { return name }
-        return name
-            .replacingOccurrences(of: #"^#\s*\d+\s+|\s+#\s*[\d-]+$"#, with: "", options: .regularExpression)
+        return kingCountyNameWithoutStoreNumber
+    }
+
+    /// For display: Google's name, or King County's all-caps name in title case
+    /// ("PI VEGAN PIZZERIA" → "Pi Vegan Pizzeria").
+    var displayName: String {
+        if let name = google?.name, !name.isEmpty { return name }
+        return kingCountyNameWithoutStoreNumber.localizedCapitalized
+    }
+
+    /// "#807 TUTTA BELLA" → "TUTTA BELLA", "SHAKE SHACK #1264" → "SHAKE SHACK".
+    private var kingCountyNameWithoutStoreNumber: String {
+        name.replacingOccurrences(of: #"^#\s*\d+\s+|\s+#\s*[\d-]+$"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
 

@@ -19,25 +19,25 @@ struct ContentView: View {
     @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? MKCoordinateRegion.seattle
 
     var body: some View {
-        NavigationStack {
+        NavigationSplitView {
+            Sidebar(filters: filters, pins: pins, selection: $selection, unpin: pins.toggle)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
+        } detail: {
             content
                 .safeAreaInset(edge: .bottom) { googleNotice }
-                .navigationTitle("CleanEater")
+                .inspector(isPresented: $showInspector) {
+                    inspector
+                        .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
+                }
                 .toolbar { toolbar }
         }
-        .inspector(isPresented: $showInspector) {
-            if let restaurant = selectedRestaurant {
-                RestaurantDetailView(
-                    restaurant: restaurant,
-                    isPinned: pins.isPinned(restaurant.id),
-                    togglePin: { pins.toggle(restaurant) }
-                )
-            } else {
-                ContentUnavailableView("No Selection", systemImage: "fork.knife.circle")
-            }
-        }
+        .navigationTitle("CleanEater")
+        .navigationSubtitle(subtitle)
         .onChange(of: selection) { _, newValue in
-            showInspector = newValue != nil
+            if newValue != nil { showInspector = true }
+            if let pin = pins.restaurants.first(where: { $0.id == newValue }), viewMode == .map {
+                showOnMap(pin)
+            }
         }
         .onChange(of: search.restaurants) { _, restaurants in
             pins.update(from: restaurants)
@@ -81,9 +81,24 @@ struct ContentView: View {
         return search.restaurants.first { $0.id == selection } ?? pins.restaurants.first { $0.id == selection }
     }
 
+    private var subtitle: String {
+        guard search.hasSearched else { return "Search an area on the map to begin" }
+        let shown = searchResults.count
+        return "\(shown) shown of \(search.restaurants.count) in this area"
+    }
+
     private func togglePin(_ id: Restaurant.ID) {
         if let restaurant = search.restaurants.first(where: { $0.id == id }) ?? pins.restaurants.first(where: { $0.id == id }) {
             pins.toggle(restaurant)
+        }
+    }
+
+    /// Centers the map on a restaurant, keeping the current zoom unless it's zoomed far out.
+    private func showOnMap(_ restaurant: Restaurant) {
+        let span = visibleRegion.map { $0.span.latitudeDelta < 0.1 ? $0.span : MKCoordinateRegion.seattle.span }
+            ?? MKCoordinateRegion.seattle.span
+        withAnimation {
+            cameraPosition = .region(MKCoordinateRegion(center: restaurant.coordinate.clLocationCoordinate, span: span))
         }
     }
 
@@ -99,7 +114,6 @@ struct ContentView: View {
                 pinnedOnly: $mapPinnedOnly,
                 cameraPosition: $cameraPosition,
                 visibleRegion: $visibleRegion,
-                togglePin: togglePin,
                 searchArea: { bounds in
                     Task { await search.search(in: bounds, lookbackYears: lookbackYears) }
                 }
@@ -111,38 +125,37 @@ struct ContentView: View {
                 ContentUnavailableView(
                     "Nothing Searched Yet",
                     systemImage: "map",
-                    description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d} The results show up here too.")
+                    description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d}")
                 )
             } else if searchResults.isEmpty {
-                ContentUnavailableView("No Clean Restaurants Here", systemImage: "fork.knife", description: Text(emptyDescription))
+                ContentUnavailableView("No Matching Restaurants", systemImage: "fork.knife", description: Text(emptyDescription))
             } else {
-                table(searchResults)
-            }
-        case .pinned:
-            if pins.restaurants.isEmpty {
-                ContentUnavailableView(
-                    "No Pinned Restaurants",
-                    systemImage: "pin",
-                    description: Text("Select a restaurant and click Pin (⌘D), or right-click it. Pinned restaurants stay on the map across searches.")
+                RestaurantTable(
+                    restaurants: searchResults,
+                    selection: $selection,
+                    sortOrder: $sortOrder,
+                    isPinned: pins.isPinned,
+                    togglePin: togglePin
                 )
-            } else {
-                table(pins.restaurants)
             }
         }
     }
 
-    private func table(_ restaurants: [Restaurant]) -> some View {
-        RestaurantTable(
-            restaurants: restaurants,
-            selection: $selection,
-            sortOrder: $sortOrder,
-            isPinned: pins.isPinned,
-            togglePin: togglePin
-        )
+    @ViewBuilder
+    private var inspector: some View {
+        if let restaurant = selectedRestaurant {
+            RestaurantDetailView(
+                restaurant: restaurant,
+                isPinned: pins.isPinned(restaurant.id),
+                togglePin: { pins.toggle(restaurant) }
+            )
+        } else {
+            ContentUnavailableView("No Selection", systemImage: "fork.knife.circle", description: Text("Select a restaurant to see its record."))
+        }
     }
 
     private var emptyDescription: String {
-        "Nothing in this area had zero King County violations and an \u{201c}Excellent\u{201d} grade over the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk, Rating or Price filter."
+        "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar to see more."
     }
 
     @ViewBuilder
@@ -165,13 +178,14 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem {
+        ToolbarItem(placement: .principal) {
             Picker("View", selection: $viewMode) {
                 ForEach(ViewMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+                    Label(mode.title, systemImage: mode.systemImage).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
+            .help("Show results on a map or in a table")
         }
         ToolbarItem {
             let isPinned = selection.map(pins.isPinned) ?? false
@@ -182,70 +196,17 @@ struct ContentView: View {
             }
             .keyboardShortcut("d", modifiers: .command)
             .disabled(selection == nil)
-            .help(isPinned ? "Unpin this restaurant (⌘D)" : "Pin this restaurant so it stays on the map (⌘D)")
+            .help(isPinned ? "Unpin this restaurant (⌘D)" : "Pin this restaurant (⌘D)")
         }
         ToolbarItem {
-            Menu(riskMenuTitle) {
-                ForEach(1...3, id: \.self) { category in
-                    Toggle(Format.riskDescription(category), isOn: membership(category, in: $filters.riskCategories))
-                }
+            Button {
+                showInspector.toggle()
+            } label: {
+                Label("Inspector", systemImage: "sidebar.right")
             }
-            .help("King County's risk category: I is lowest (e.g. pre-packaged food), III is highest (complex cooking).")
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .help("Show or hide the restaurant details (⌥⌘I)")
         }
-        ToolbarItem {
-            Menu(filters.minimumRating > 0 ? "Rating: \(Format.rating(filters.minimumRating))+" : "Rating: Any") {
-                Picker("Minimum Google Rating", selection: $filters.minimumRating) {
-                    Text("Any Rating").tag(0.0)
-                    ForEach(RestaurantFilters.ratingChoices, id: \.self) { rating in
-                        Text("\(Format.rating(rating)) Stars and Up").tag(rating)
-                    }
-                }
-                .pickerStyle(.inline)
-            }
-            .help("Minimum Google user rating. Places without a rating are hidden while this is set.")
-        }
-        ToolbarItem {
-            Menu(priceMenuTitle) {
-                ForEach(1...4, id: \.self) { level in
-                    Toggle(Format.priceDescription(level), isOn: membership(level, in: $filters.priceLevels))
-                }
-            }
-            .help("Google price level. Places without a known price are hidden once you narrow this.")
-        }
-        ToolbarItem {
-            Toggle("Full History Only", isOn: $filters.requireFullHistory)
-                .toggleStyle(.checkbox)
-                .help("Hide places first inspected after the lookback window began, such as newly opened restaurants.")
-        }
-        ToolbarItem {
-            Toggle("Show All Results", isOn: $filters.showAll)
-                .toggleStyle(.checkbox)
-                .help("When off, only restaurants meeting the clean bar are shown.")
-        }
-    }
-
-    private var riskMenuTitle: String {
-        menuTitle("Risk", selected: filters.riskCategories, all: RestaurantFilters.allRiskCategories, label: Format.riskNumeral)
-    }
-
-    private var priceMenuTitle: String {
-        menuTitle("Price", selected: filters.priceLevels, all: RestaurantFilters.allPriceLevels, label: Format.priceSymbol)
-    }
-
-    private func menuTitle(_ name: String, selected: Set<Int>, all: Set<Int>, label: (Int) -> String) -> String {
-        if selected == all { return "\(name): Any" }
-        if selected.isEmpty { return "\(name): None" }
-        return "\(name): " + selected.sorted().map(label).joined(separator: ", ")
-    }
-
-    /// A checkbox binding for whether `value` is in a set.
-    private func membership(_ value: Int, in set: Binding<Set<Int>>) -> Binding<Bool> {
-        Binding(
-            get: { set.wrappedValue.contains(value) },
-            set: { isOn in
-                if isOn { set.wrappedValue.insert(value) } else { set.wrappedValue.remove(value) }
-            }
-        )
     }
 
     private struct GoogleLookup: Equatable {
@@ -254,15 +215,21 @@ struct ContentView: View {
     }
 
     private enum ViewMode: String, CaseIterable, Identifiable {
-        case list, map, pinned
+        case map, list
 
         var id: Self { self }
 
         var title: String {
             switch self {
-            case .list: return "List"
             case .map: return "Map"
-            case .pinned: return "Pinned"
+            case .list: return "List"
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .map: return "map"
+            case .list: return "list.bullet"
             }
         }
     }

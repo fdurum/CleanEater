@@ -1,7 +1,8 @@
 import MapKit
 import SwiftUI
 
-/// Restaurants on a map, with "Search This Area" for the visible region.
+/// Restaurants on a map, with "Search This Area" for the visible region. Markers are
+/// green for clean and orange for violations; pinned ones show a pin.
 struct RestaurantMapView: View {
     let restaurants: [Restaurant]
     let pinnedIDs: Set<Restaurant.ID>
@@ -11,37 +12,26 @@ struct RestaurantMapView: View {
     /// Owned by the parent so the map keeps its place when switching views.
     @Binding var cameraPosition: MapCameraPosition
     @Binding var visibleRegion: MKCoordinateRegion?
-    let togglePin: (Restaurant.ID) -> Void
     let searchArea: (GeoBounds) -> Void
 
     var body: some View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition, selection: $selection) {
                 ForEach(restaurants) { restaurant in
-                    let isPinned = pinnedIDs.contains(restaurant.id)
                     let isClean = restaurant.inspections.isClean
-                    Annotation(restaurant.name, coordinate: restaurant.coordinate.clLocationCoordinate) {
-                        VStack(spacing: 4) {
-                            Image(systemName: isPinned ? "pin.circle.fill" : "mappin.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(isClean ? Color.green : Color.orange)
-                                .overlay {
-                                    if isPinned {
-                                        Circle().strokeBorder(Color.yellow, lineWidth: 2)
-                                    }
-                                }
-                            Image(systemName: isClean ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(isClean ? Color.green : Color.orange)
-                                .padding(4)
-                                .background(.thinMaterial, in: Circle())
-                        }
-                        .contextMenu {
-                            Button(isPinned ? "Unpin" : "Pin") { togglePin(restaurant.id) }
-                        }
-                    }
-                    .tag(restaurant.id)
+                    let symbol = pinnedIDs.contains(restaurant.id) ? "pin.fill"
+                        : isClean ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
+                    Marker(restaurant.displayName, systemImage: symbol, coordinate: restaurant.coordinate.clLocationCoordinate)
+                        .tint(isClean ? Color.green : Color.orange)
+                        .tag(restaurant.id)
                 }
+            }
+            // Apple's own restaurant icons would sit on top of ours and confuse things.
+            .mapStyle(.standard(pointsOfInterest: .excludingAll))
+            .mapControls {
+                MapZoomStepper()
+                MapCompass()
+                MapScaleView()
             }
             .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region
@@ -79,6 +69,8 @@ struct RestaurantMapView: View {
                         }
                     }
                     .buttonStyle(.borderless)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("Find King County restaurants in the visible area (⌘R)")
                     .disabled(search.isSearching || visibleRegion == nil)
 
                     Divider().frame(height: 14)
