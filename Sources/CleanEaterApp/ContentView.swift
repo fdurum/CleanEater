@@ -7,6 +7,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
     @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
+    @AppStorage(SettingsKey.requireFullHistory) private var requireFullHistory = SettingsDefault.requireFullHistory
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googlePlacesKeyRevision = ""
     @State private var hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
 
@@ -18,7 +19,9 @@ struct ContentView: View {
 
     private var visibleResults: [CleanRestaurantResult] {
         viewModel.results.filter { result in
-            (showAllResults || result.summary.isClean) && passesRiskFilter(result)
+            (showAllResults || result.summary.isClean)
+                && passesRiskFilter(result)
+                && (!requireFullHistory || result.summary.historyCoversWindow)
         }
     }
 
@@ -115,6 +118,11 @@ struct ContentView: View {
                     .help("King County's risk category: I is lowest (e.g. pre-packaged food), III is highest (complex cooking).")
                 }
                 ToolbarItem(placement: .automatic) {
+                    Toggle("Full History Only", isOn: $requireFullHistory)
+                        .toggleStyle(.checkbox)
+                        .help("Hide places first inspected after the lookback window began, such as newly opened restaurants, whose record doesn't cover the whole window yet.")
+                }
+                ToolbarItem(placement: .automatic) {
                     Toggle("Show All Results", isOn: $showAllResults)
                         .toggleStyle(.checkbox)
                         .help("When off, only restaurants meeting the clean bar are shown.")
@@ -207,7 +215,7 @@ struct ContentView: View {
 
     private var emptyStateDescription: String {
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d} or widen the Risk filter to see more."
+        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk filter to see more."
     }
 }
 

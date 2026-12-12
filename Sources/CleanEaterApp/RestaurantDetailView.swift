@@ -41,6 +41,12 @@ struct RestaurantDetailView: View {
                     if let mostRecent = result.summary.mostRecentInspectionDate {
                         detailRow(label: "Most recent inspection", value: Self.dateFormatter.string(from: mostRecent))
                     }
+                    if let first = result.summary.firstInspectionOnRecord {
+                        detailRow(label: "First inspection on record", value: Self.dateFormatter.string(from: first))
+                    }
+                    if !result.summary.historyCoversWindow {
+                        detailRow(label: "History", value: "Shorter than the lookback window — likely a newer business")
+                    }
                     if result.summary.wasEverClosed {
                         detailRow(label: "Closed by health department", value: "Yes, within the lookback window")
                     }

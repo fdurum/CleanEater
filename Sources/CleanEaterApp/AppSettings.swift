@@ -14,6 +14,8 @@ enum SettingsKey {
     static let showAllResults = "showAllResults"
     /// Which risk categories to show, stored as their digits, e.g. "13".
     static let riskCategories = "riskCategories"
+    /// Hide businesses whose inspection history starts partway through the lookback window.
+    static let requireFullHistory = "requireFullHistory"
     /// Changes whenever the Google Places key is saved (the key itself is in the Keychain).
     static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
 }
@@ -23,6 +25,7 @@ enum SettingsDefault {
     static let searchRadiusMiles = 3.0
     static let showAllResults = false
     static let riskCategories = "123"
+    static let requireFullHistory = true
 }
 
 /// Remembers where the map was last left, so it reopens there after the map view is

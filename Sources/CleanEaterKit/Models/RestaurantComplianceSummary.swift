@@ -13,6 +13,11 @@ public struct RestaurantComplianceSummary: Hashable, Sendable {
     /// The `grade` (e.g. `"Excellent"`) recorded on the most recent inspection in the
     /// window — King County's own letter/word grade, distinct from `inspectionResult`.
     public let lastGrade: String?
+    /// The earliest inspection King County has on record for this business, at any date.
+    public let firstInspectionOnRecord: Date?
+    /// True when the business was already being inspected before the lookback window
+    /// began, so its clean record covers the whole window rather than just since it opened.
+    public let historyCoversWindow: Bool
 
     public init(
         inspectionCount: Int,
@@ -20,7 +25,9 @@ public struct RestaurantComplianceSummary: Hashable, Sendable {
         mostRecentInspectionDate: Date?,
         wasEverClosed: Bool,
         businessID: String? = nil,
-        lastGrade: String? = nil
+        lastGrade: String? = nil,
+        firstInspectionOnRecord: Date? = nil,
+        historyCoversWindow: Bool = true
     ) {
         self.inspectionCount = inspectionCount
         self.violationCount = violationCount
@@ -28,6 +35,8 @@ public struct RestaurantComplianceSummary: Hashable, Sendable {
         self.wasEverClosed = wasEverClosed
         self.businessID = businessID
         self.lastGrade = lastGrade
+        self.firstInspectionOnRecord = firstInspectionOnRecord
+        self.historyCoversWindow = historyCoversWindow
     }
 
     /// "Zero violations" as defined for CleanEater: at least one inspection occurred

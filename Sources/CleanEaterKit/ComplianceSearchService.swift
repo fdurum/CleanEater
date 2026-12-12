@@ -51,7 +51,11 @@ public final class ComplianceSearchService {
     public func browseCleanRestaurants(in bounds: GeoBounds) async throws -> BrowseResult {
         let cutoff = cutoffDate()
         let (businesses, truncated) = try await businessMap.fetchBusinesses(in: bounds)
-        let rows = try await inspectionService.fetchInspections(businessIDs: businesses.map(\.businessID), since: cutoff)
+        let ids = businesses.map(\.businessID)
+        async let rowsRequest = inspectionService.fetchInspections(businessIDs: ids, since: cutoff)
+        async let firstDatesRequest = inspectionService.fetchFirstInspectionDates(businessIDs: ids)
+        let rows = try await rowsRequest
+        let firstDates = try await firstDatesRequest
         let rowsByBusiness = Dictionary(grouping: rows) { $0.businessID ?? "" }
 
         let results = businesses.map { business -> CleanRestaurantResult in
@@ -71,7 +75,9 @@ public final class ComplianceSearchService {
                     mostRecentInspectionDate: summary.mostRecentInspectionDate,
                     wasEverClosed: summary.wasEverClosed,
                     businessID: business.businessID,
-                    lastGrade: summary.lastGrade
+                    lastGrade: summary.lastGrade,
+                    firstInspectionOnRecord: firstDates[business.businessID],
+                    historyCoversWindow: firstDates[business.businessID].map { $0 <= cutoff } ?? false
                 ),
                 riskCategory: business.riskCategory
             )

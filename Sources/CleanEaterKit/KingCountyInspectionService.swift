@@ -15,6 +15,10 @@ public protocol KingCountyInspectionServiceProtocol: Sendable {
     /// Fetches inspection rows for the given King County `business_id`s, inspected on
     /// or after `cutoff`, mixed together.
     func fetchInspections(businessIDs: [String], since cutoff: Date) async throws -> [FoodEstablishmentInspection]
+
+    /// The date of each business's earliest inspection on record (any date), keyed by
+    /// `business_id`.
+    func fetchFirstInspectionDates(businessIDs: [String]) async throws -> [String: Date]
 }
 
 /// Client for King County's Socrata "Food Establishment Inspection Data" API
@@ -66,7 +70,54 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
         }
     }
 
+    public func fetchFirstInspectionDates(businessIDs: [String]) async throws -> [String: Date] {
+        let ids = Array(Set(businessIDs.filter { !$0.isEmpty }))
+        guard !ids.isEmpty else { return [:] }
+
+        let chunkSize = 250
+        let urls = try stride(from: 0, to: ids.count, by: chunkSize).map { start -> URL in
+            let chunk = ids[start..<min(start + chunkSize, ids.count)]
+            let list = chunk.map { "'\(Self.soqlEscaped($0))'" }.joined(separator: ",")
+            guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+                throw KingCountyInspectionServiceError.invalidQuery
+            }
+            components.queryItems = [
+                URLQueryItem(name: "$select", value: "business_id, min(inspection_date) as first_inspection"),
+                URLQueryItem(name: "$where", value: "business_id in (\(list))"),
+                URLQueryItem(name: "$group", value: "business_id"),
+                URLQueryItem(name: "$limit", value: "50000"),
+            ]
+            guard let url = components.url else { throw KingCountyInspectionServiceError.invalidQuery }
+            return url
+        }
+
+        return try await withThrowingTaskGroup(of: [FirstInspectionRow].self) { group in
+            for url in urls {
+                group.addTask { try await self.fetchRows(url, as: FirstInspectionRow.self) }
+            }
+            var dates: [String: Date] = [:]
+            for try await rows in group {
+                for row in rows { dates[row.businessID] = row.firstInspection }
+            }
+            return dates
+        }
+    }
+
+    private struct FirstInspectionRow: Decodable {
+        let businessID: String
+        let firstInspection: Date
+
+        enum CodingKeys: String, CodingKey {
+            case businessID = "business_id"
+            case firstInspection = "first_inspection"
+        }
+    }
+
     private func fetch(_ url: URL) async throws -> [FoodEstablishmentInspection] {
+        try await fetchRows(url, as: FoodEstablishmentInspection.self)
+    }
+
+    private func fetchRows<Row: Decodable>(_ url: URL, as _: Row.Type) async throws -> [Row] {
         let (data, response) = try await session.data(from: url)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw KingCountyInspectionServiceError.badResponse(statusCode: -1)
@@ -76,7 +127,7 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom(Self.decodeSocrataDate)
-        return try decoder.decode([FoodEstablishmentInspection].self, from: data)
+        return try decoder.decode([Row].self, from: data)
     }
 
     /// Builds a SoQL query of the form:
