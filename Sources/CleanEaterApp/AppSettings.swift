@@ -1,5 +1,6 @@
 import Foundation
 import MapKit
+import Security
 
 /// `@AppStorage` key names, shared between `ContentView` and `SettingsView` so both
 /// read/write the same `UserDefaults` entries without risking a typo'd string.
@@ -13,6 +14,8 @@ enum SettingsKey {
     static let showAllResults = "showAllResults"
     /// Which risk categories to show, stored as their digits, e.g. "13".
     static let riskCategories = "riskCategories"
+    /// Changes whenever the Google Places key is saved (the key itself is in the Keychain).
+    static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
 }
 
 enum SettingsDefault {
@@ -40,5 +43,42 @@ enum SavedMapRegion {
             [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
             forKey: key
         )
+    }
+}
+
+/// The Google Places API key, kept in the user's Keychain rather than preferences.
+enum GooglePlacesKey {
+    private static let service = "CleanEater.GooglePlaces"
+    private static let account = "apiKey"
+
+    static func load() -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func save(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        if !trimmed.isEmpty {
+            var attributes = query
+            attributes[kSecValueData as String] = Data(trimmed.utf8)
+            SecItemAdd(attributes as CFDictionary, nil)
+        }
+        // Lets views that use the key notice it changed.
+        UserDefaults.standard.set(UUID().uuidString, forKey: SettingsKey.googlePlacesKeyRevision)
     }
 }

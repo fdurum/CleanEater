@@ -48,8 +48,8 @@ public struct CleanRestaurantResult: Identifiable, Hashable, Sendable {
     public let summary: RestaurantComplianceSummary
     /// King County's risk category, 1 (lowest) to 3 (highest), when known.
     public let riskCategory: Int?
-    /// Cuisine from Apple Maps (e.g. "Thai, Vietnamese"), when a match was found.
-    public let cuisine: String?
+    /// Cuisine from Google Places (e.g. "Thai"), filled in after the search.
+    public var cuisine: String?
 
     public var id: String { place.id }
 

@@ -47,13 +47,18 @@ public enum YelpLink {
     /// King County prefixes some chain locations with a store code, e.g. "#807 TUTTA BELLA".
     private static let leadingStoreCode = try! NSRegularExpression(pattern: "^#?\\d+\\s+")
 
-    public static func searchURL(name: String, address: String?, city: String?) -> URL? {
+    /// The business name without King County's store-code prefix.
+    public static func cleanedName(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanName = leadingStoreCode.stringByReplacingMatches(
+        return leadingStoreCode.stringByReplacingMatches(
             in: trimmed,
             range: NSRange(trimmed.startIndex..., in: trimmed),
             withTemplate: ""
         )
+    }
+
+    public static func searchURL(name: String, address: String?, city: String?) -> URL? {
+        let cleanName = cleanedName(name)
         guard !cleanName.isEmpty else { return nil }
 
         let location = [address, city, "WA"]

@@ -11,6 +11,10 @@ final class SearchViewModel: ObservableObject {
     /// Set after a `browse` when King County's map layer capped the results, so the
     /// area had more businesses than are shown.
     @Published private(set) var browseWasTruncated = false
+    /// Why cuisines aren't showing, when Google Places refused the requests.
+    @Published private(set) var cuisineErrorMessage: String?
+    /// Restaurants whose cuisine has already been asked for since the last search.
+    private var cuisineRequested: Set<String> = []
 
     private let geocoder = GeocodingService()
     private let placeSearch = MapKitPlaceSearchProvider()
@@ -56,6 +60,8 @@ final class SearchViewModel: ObservableObject {
             let browseResult = try await service.browseCleanRestaurants(in: bounds)
             results = browseResult.results
             browseWasTruncated = browseResult.truncated
+            cuisineRequested = []
+            cuisineErrorMessage = nil
             selection = nil
         } catch {
             errorMessage = Self.friendlyMessage(for: error)
@@ -64,11 +70,68 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
+    /// Fills in cuisine for the given restaurants (the ones currently shown), a few
+    /// requests at a time, updating the results as answers arrive. Cached answers come
+    /// back instantly; each restaurant is only asked about once per search.
+    func loadCuisines(for ids: [String], apiKey: String) async {
+        guard !apiKey.isEmpty else { return }
+        let pending = ids.filter { !cuisineRequested.contains($0) }
+        guard !pending.isEmpty else { return }
+        cuisineErrorMessage = nil
+
+        let service = GooglePlacesCuisineService(apiKey: apiKey)
+        let byID = Dictionary(results.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let targets = pending.compactMap { byID[$0] }
+        let maxConcurrent = 6
+
+        await withTaskGroup(of: (String, Result<String?, Error>).self) { group in
+            var nextIndex = 0
+            var stopped = false
+
+            while nextIndex < min(maxConcurrent, targets.count) {
+                let target = targets[nextIndex]
+                nextIndex += 1
+                group.addTask { await Self.lookUpCuisine(target, with: service) }
+            }
+
+            for await (id, outcome) in group {
+                switch outcome {
+                case .success(let cuisine):
+                    cuisineRequested.insert(id)
+                    if let cuisine, let index = results.firstIndex(where: { $0.id == id }) {
+                        results[index].cuisine = cuisine
+                    }
+                case .failure(let error as GooglePlacesError) where error.isAuthorizationProblem:
+                    // A bad key fails every request the same way; stop asking.
+                    cuisineErrorMessage = "Cuisine unavailable — \(error.localizedDescription)"
+                    stopped = true
+                    group.cancelAll()
+                case .failure:
+                    // Network hiccup or cancellation: left to be retried next time.
+                    break
+                }
+
+                if !stopped, !Task.isCancelled, nextIndex < targets.count {
+                    let target = targets[nextIndex]
+                    nextIndex += 1
+                    group.addTask { await Self.lookUpCuisine(target, with: service) }
+                }
+            }
+        }
+    }
+
+    nonisolated private static func lookUpCuisine(_ target: CleanRestaurantResult, with service: GooglePlacesCuisineService) async -> (String, Result<String?, Error>) {
+        do {
+            return (target.id, .success(try await service.cuisine(for: target)))
+        } catch {
+            return (target.id, .failure(error))
+        }
+    }
+
     private func makeComplianceSearchService(lookbackYears: Int) -> ComplianceSearchService {
         ComplianceSearchService(
             placeSearch: placeSearch,
             inspectionService: KingCountyInspectionService(),
-            cuisineLookup: MapKitCuisineLookup(),
             lookbackYears: lookbackYears
         )
     }

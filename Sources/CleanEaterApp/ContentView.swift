@@ -7,6 +7,8 @@ struct ContentView: View {
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
     @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
+    @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googlePlacesKeyRevision = ""
+    @State private var hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
 
     @State private var sortOrder: [KeyPathComparator<CleanRestaurantResult>] = []
     @State private var showInspector = false
@@ -41,6 +43,20 @@ struct ContentView: View {
         )
     }
 
+    private var cuisineNotice: String? {
+        guard !viewModel.results.isEmpty else { return nil }
+        if let message = viewModel.cuisineErrorMessage { return message }
+        if !hasGooglePlacesKey {
+            return "Add a Google Places API key in Settings (⌘,) to see cuisines."
+        }
+        return nil
+    }
+
+    private struct CuisineLoadKey: Equatable {
+        let ids: [String]
+        let keyRevision: String
+    }
+
     private var riskMenuTitle: String {
         if allRiskCategoriesSelected { return "Risk: All" }
         let selected = (1...3).filter { riskCategories.contains(String($0)) }.map(RiskCategoryLabel.numeral)
@@ -62,6 +78,23 @@ struct ContentView: View {
                         visibleRegion: $visibleRegion
                     )
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let cuisineNotice {
+                    Label(cuisineNotice, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(.bottom, 10)
+                }
+            }
+            .onChange(of: googlePlacesKeyRevision) {
+                hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
+            }
+            .task(id: CuisineLoadKey(ids: visibleResults.map(\.id), keyRevision: googlePlacesKeyRevision)) {
+                await viewModel.loadCuisines(for: visibleResults.map(\.id), apiKey: GooglePlacesKey.load())
             }
             .navigationTitle("CleanEater")
             .toolbar {
