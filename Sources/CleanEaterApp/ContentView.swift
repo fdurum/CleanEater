@@ -11,8 +11,8 @@ struct ContentView: View {
     @State private var sortOrder: [KeyPathComparator<CleanRestaurantResult>] = []
     @State private var showInspector = false
     @State private var viewMode: ResultsViewMode = .map
-    @State private var cameraPosition: MapCameraPosition = .region(RestaurantMapView.initialRegion)
-    @State private var visibleRegion: MKCoordinateRegion? = RestaurantMapView.initialRegion
+    @State private var cameraPosition: MapCameraPosition = .region(SavedMapRegion.load() ?? RestaurantMapView.initialRegion)
+    @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? RestaurantMapView.initialRegion
 
     private var visibleResults: [CleanRestaurantResult] {
         viewModel.results.filter { result in

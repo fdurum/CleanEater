@@ -39,8 +39,17 @@ struct RestaurantMapView: View {
                     .tag(result.id)
                 }
             }
-            .onMapCameraChange { context in
+            .onMapCameraChange(frequency: .onEnd) { context in
                 visibleRegion = context.region
+                SavedMapRegion.save(context.region)
+            }
+            .onAppear {
+                // Once the user pans or zooms, the camera binding only says "the user
+                // moved it" with no actual region, so a rebuilt Map would snap back to
+                // its default. Re-pin it to the last region it reported.
+                if let visibleRegion {
+                    cameraPosition = .region(visibleRegion)
+                }
             }
 
             if let errorMessage = viewModel.errorMessage {

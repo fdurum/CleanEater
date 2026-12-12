@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 
 /// `@AppStorage` key names, shared between `ContentView` and `SettingsView` so both
 /// read/write the same `UserDefaults` entries without risking a typo'd string.
@@ -19,4 +20,25 @@ enum SettingsDefault {
     static let searchRadiusMiles = 3.0
     static let showAllResults = false
     static let riskCategories = "123"
+}
+
+/// Remembers where the map was last left, so it reopens there after the map view is
+/// rebuilt (switching from List) or the app is relaunched.
+enum SavedMapRegion {
+    private static let key = "lastMapRegion"
+
+    static func load() -> MKCoordinateRegion? {
+        guard let values = UserDefaults.standard.array(forKey: key) as? [Double], values.count == 4 else { return nil }
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: values[0], longitude: values[1]),
+            span: MKCoordinateSpan(latitudeDelta: values[2], longitudeDelta: values[3])
+        )
+    }
+
+    static func save(_ region: MKCoordinateRegion) {
+        UserDefaults.standard.set(
+            [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta],
+            forKey: key
+        )
+    }
 }
