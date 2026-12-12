@@ -27,6 +27,7 @@
 		5AA2F773E3692E13F3405094 /* RestaurantMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */; };
 		F9647853617882A8B706BAD0 /* RestaurantTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */; };
 		0366047E1EAD5CC5EA2D8838 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A190201E6D76FCFD340ACF /* SettingsView.swift */; };
+		4AEC1800F2309F579D9B3BEE /* SharePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17D98FE2C8BD1EE90577898A /* SharePicker.swift */; };
 		AE0B41ADEB4C76F4BD03B26C /* ShareText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B97E7F38BAE5EECE8FA35A9 /* ShareText.swift */; };
 		140DE6E020A5EBCF1322B846 /* Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85775F2C16D94A016994D919 /* Sidebar.swift */; };
 		094FC3498D5694F4F4810992 /* StatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C986884E367D408DBBE9CE /* StatusBadge.swift */; };
@@ -53,6 +54,7 @@
 		7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantMapView.swift; sourceTree = "<group>"; };
 		4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantTable.swift; sourceTree = "<group>"; };
 		D8A190201E6D76FCFD340ACF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		17D98FE2C8BD1EE90577898A /* SharePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePicker.swift; sourceTree = "<group>"; };
 		4B97E7F38BAE5EECE8FA35A9 /* ShareText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareText.swift; sourceTree = "<group>"; };
 		85775F2C16D94A016994D919 /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		43C986884E367D408DBBE9CE /* StatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBadge.swift; sourceTree = "<group>"; };
@@ -121,6 +123,7 @@
 				7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */,
 				4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */,
 				D8A190201E6D76FCFD340ACF /* SettingsView.swift */,
+				17D98FE2C8BD1EE90577898A /* SharePicker.swift */,
 				4B97E7F38BAE5EECE8FA35A9 /* ShareText.swift */,
 				85775F2C16D94A016994D919 /* Sidebar.swift */,
 				43C986884E367D408DBBE9CE /* StatusBadge.swift */,
@@ -244,6 +247,7 @@
 				5AA2F773E3692E13F3405094 /* RestaurantMapView.swift in Sources */,
 				F9647853617882A8B706BAD0 /* RestaurantTable.swift in Sources */,
 				0366047E1EAD5CC5EA2D8838 /* SettingsView.swift in Sources */,
+				4AEC1800F2309F579D9B3BEE /* SharePicker.swift in Sources */,
 				AE0B41ADEB4C76F4BD03B26C /* ShareText.swift in Sources */,
 				140DE6E020A5EBCF1322B846 /* Sidebar.swift in Sources */,
 				094FC3498D5694F4F4810992 /* StatusBadge.swift in Sources */,

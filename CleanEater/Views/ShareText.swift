@@ -8,9 +8,51 @@ import Foundation
 ///     Clean: no violations in 1 inspection over the past year
 ///     Google Maps: https://maps.google.com/?cid=11791213424388461949
 ///     Inspection report: https://experience.arcgis.com/…
+/// What the Share menu and Copy hand over: a rich version for Mail, Notes and other
+/// rich-text apps, with the links behind words, and a plain version with full URLs for
+/// Messages and plain-text fields.
+struct SharedRestaurants {
+    let plainText: String
+    let html: String
+    let subject: String
+}
+
 enum ShareText {
+    static func content(for restaurants: [Restaurant], lookbackYears: Int) -> SharedRestaurants {
+        SharedRestaurants(
+            plainText: text(for: restaurants, lookbackYears: lookbackYears),
+            html: html(for: restaurants, lookbackYears: lookbackYears),
+            subject: subject(for: restaurants)
+        )
+    }
+
     static func text(for restaurants: [Restaurant], lookbackYears: Int) -> String {
-        restaurants.map { entry(for: $0, lookbackYears: lookbackYears) }.joined(separator: "\n\n")
+        restaurants.map { restaurant in
+            let entry = Entry(restaurant, lookbackYears: lookbackYears)
+            let heading = ([entry.name] + (entry.details.map { [$0] } ?? [])).joined(separator: " \u{2014} ")
+            let links = entry.links.map { "\($0.title): \($0.url.absoluteString)" }
+            return ([heading] + entry.lines + links).joined(separator: "\n")
+        }
+        .joined(separator: "\n\n")
+    }
+
+    /// The same text as HTML: a bold name, and the links behind their titles. No font
+    /// size is set, so it pastes at the destination's normal size.
+    static func html(for restaurants: [Restaurant], lookbackYears: Int) -> String {
+        let body = restaurants.map { restaurant in
+            let entry = Entry(restaurant, lookbackYears: lookbackYears)
+            let heading = "<b>\(escape(entry.name))</b>" + (entry.details.map { " \u{2014} " + escape($0) } ?? "")
+            let links = entry.links
+                .map { "<a href=\"\(escape($0.url.absoluteString))\">\(escape($0.title))</a>" }
+                .joined(separator: " \u{00B7} ")
+            let lines = [heading] + entry.lines.map(escape) + (links.isEmpty ? [] : [links])
+            return "<p>" + lines.joined(separator: "<br>") + "</p>"
+        }
+        .joined(separator: "\n")
+        return """
+        <html><head><meta charset="utf-8"></head>\
+        <body style="font-family: -apple-system, 'Helvetica Neue', sans-serif">\(body)</body></html>
+        """
     }
 
     /// For Mail's subject line.
@@ -18,31 +60,43 @@ enum ShareText {
         restaurants.count == 1 ? restaurants[0].displayName : "\(restaurants.count) restaurants"
     }
 
-    private static func entry(for restaurant: Restaurant, lookbackYears: Int) -> String {
-        let details = [
-            restaurant.cuisine,
-            restaurant.priceLevel.map(Format.priceSymbol),
-            restaurant.rating.map { rating in
-                "\(Format.rating(rating))\u{2605}" + (restaurant.ratingCount.map { " (\($0.formatted()))" } ?? "")
-            },
-        ].compactMap { $0 }
+    /// One restaurant's text, before it's laid out as plain text or HTML.
+    private struct Entry {
+        let name: String
+        /// "Italian · $$$ · 4.3★ (596)"
+        let details: String?
+        /// The address and the inspection record.
+        let lines: [String]
+        let links: [(title: String, url: URL)]
 
-        var lines = [([restaurant.displayName] + (details.isEmpty ? [] : [details.joined(separator: " \u{00B7} ")])).joined(separator: " \u{2014} ")]
-        if let address = restaurant.displayAddress {
-            lines.append(address)
+        init(_ restaurant: Restaurant, lookbackYears: Int) {
+            name = restaurant.displayName
+            let parts = [
+                restaurant.cuisine,
+                restaurant.priceLevel.map(Format.priceSymbol),
+                restaurant.rating.map { rating in
+                    "\(Format.rating(rating))\u{2605}" + (restaurant.ratingCount.map { " (\($0.formatted()))" } ?? "")
+                },
+            ].compactMap { $0 }
+            details = parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
+            lines = [restaurant.displayAddress].compactMap { $0 }
+                + [ShareText.record(restaurant.inspections, lookbackYears: lookbackYears)]
+            links = [
+                ExternalLinks.googleMaps(for: restaurant).map { ("Google Maps", $0) },
+                ExternalLinks.kingCountyReport(for: restaurant).map { ("Inspection report", $0) },
+            ].compactMap { $0 }
         }
-        lines.append(record(restaurant.inspections, lookbackYears: lookbackYears))
-        if let url = ExternalLinks.googleMaps(for: restaurant) {
-            lines.append("Google Maps: \(url.absoluteString)")
-        }
-        if let url = ExternalLinks.kingCountyReport(for: restaurant) {
-            lines.append("Inspection report: \(url.absoluteString)")
-        }
-        return lines.joined(separator: "\n")
+    }
+
+    private static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     /// "Clean: no violations in 2 inspections over the past year"
-    private static func record(_ inspections: InspectionSummary, lookbackYears: Int) -> String {
+    fileprivate static func record(_ inspections: InspectionSummary, lookbackYears: Int) -> String {
         let period = lookbackYears == 1 ? "the past year" : "the past \(lookbackYears) years"
         let count = inspections.inspectionCount
         let visits = "\(count) inspection\(count == 1 ? "" : "s")"

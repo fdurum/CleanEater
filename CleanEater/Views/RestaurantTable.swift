@@ -7,7 +7,7 @@ struct RestaurantTable: View {
     @Binding var sortOrder: [KeyPathComparator<Restaurant>]
     let isPinned: (Restaurant.ID) -> Bool
     let setPinned: (Set<Restaurant.ID>, Bool) -> Void
-    let shareText: (Set<Restaurant.ID>) -> String
+    let share: (Set<Restaurant.ID>) -> SharedRestaurants
 
     var body: some View {
         Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
@@ -67,13 +67,15 @@ struct RestaurantTable: View {
                 let allPinned = ids.allSatisfy(isPinned)
                 Button(allPinned ? "Unpin" : "Pin") { setPinned(ids, !allPinned) }
                 Divider()
-                ShareLink(item: shareText(ids)) {
+                Button {
+                    SharePicker.showAtMouse(share(ids))
+                } label: {
                     Label("Share\u{2026}", systemImage: "square.and.arrow.up")
                 }
-                Button("Copy") { Clipboard.copy(shareText(ids)) }
+                Button("Copy") { share(ids).copyToClipboard() }
             }
         }
-        .copyable(selection.isEmpty ? [] : [shareText(selection)])
+        .onCopyCommand { selection.isEmpty ? [] : share(selection).itemProviders }
     }
 
     private func optionalText(_ text: String?) -> some View {

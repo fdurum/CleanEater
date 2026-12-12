@@ -20,7 +20,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(filters: filters, pins: pins, selection: $selection, setPinned: setPinned, shareText: shareText)
+            Sidebar(filters: filters, pins: pins, selection: $selection, setPinned: setPinned, share: share)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
         } detail: {
             content
@@ -87,8 +87,8 @@ struct ContentView: View {
         restaurants(selection)
     }
 
-    private func shareText(_ ids: Set<Restaurant.ID>) -> String {
-        ShareText.text(for: restaurants(ids), lookbackYears: lookbackYears)
+    private func share(_ ids: Set<Restaurant.ID>) -> SharedRestaurants {
+        ShareText.content(for: restaurants(ids), lookbackYears: lookbackYears)
     }
 
     /// The map selects one restaurant at a time.
@@ -154,7 +154,7 @@ struct ContentView: View {
                     sortOrder: $sortOrder,
                     isPinned: pins.isPinned,
                     setPinned: setPinned,
-                    shareText: shareText
+                    share: share
                 )
             }
         }
@@ -175,7 +175,7 @@ struct ContentView: View {
             } description: {
                 Text(selected.map(\.displayName).joined(separator: "\n"))
             } actions: {
-                ShareLink(item: shareText(selection), subject: Text(ShareText.subject(for: selected))) {
+                ShareButton(content: { share(selection) }) {
                     Label("Share\u{2026}", systemImage: "square.and.arrow.up")
                 }
             }
@@ -229,7 +229,7 @@ struct ContentView: View {
             .help(allPinned ? "Unpin the selected restaurants (⌘D)" : "Pin the selected restaurants (⌘D)")
         }
         ToolbarItem {
-            ShareLink(item: shareText(selection), subject: Text(ShareText.subject(for: selectedRestaurants))) {
+            ShareButton(content: { share(selection) }) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             .disabled(selection.isEmpty)

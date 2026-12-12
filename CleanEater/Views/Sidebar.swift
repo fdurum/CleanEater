@@ -6,7 +6,7 @@ struct Sidebar: View {
     let pins: PinnedStore
     @Binding var selection: Set<Restaurant.ID>
     let setPinned: (Set<Restaurant.ID>, Bool) -> Void
-    let shareText: (Set<Restaurant.ID>) -> String
+    let share: (Set<Restaurant.ID>) -> SharedRestaurants
 
     var body: some View {
         List(selection: $selection) {
@@ -29,10 +29,12 @@ struct Sidebar: View {
                             let ids = selection.contains(restaurant.id) ? selection : [restaurant.id]
                             Button("Unpin") { setPinned(ids, false) }
                             Divider()
-                            ShareLink(item: shareText(ids)) {
+                            Button {
+                                SharePicker.showAtMouse(share(ids))
+                            } label: {
                                 Label("Share\u{2026}", systemImage: "square.and.arrow.up")
                             }
-                            Button("Copy") { Clipboard.copy(shareText(ids)) }
+                            Button("Copy") { share(ids).copyToClipboard() }
                         }
                     }
                 }
@@ -41,7 +43,7 @@ struct Sidebar: View {
                     Text("Pinned")
                     Spacer()
                     if !pins.restaurants.isEmpty {
-                        ShareLink(item: shareText(pins.ids)) {
+                        ShareButton(content: { share(pins.ids) }) {
                             Image(systemName: "square.and.arrow.up")
                         }
                         .buttonStyle(.borderless)
@@ -77,7 +79,7 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .copyable(selection.isEmpty ? [] : [shareText(selection)])
+        .onCopyCommand { selection.isEmpty ? [] : share(selection).itemProviders }
     }
 
     /// A checkbox binding for whether `value` is in a set.
