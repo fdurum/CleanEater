@@ -1,12 +1,13 @@
 import Foundation
 
 /// Text describing restaurants, for the Share menu and Copy. Kept to a few short lines
-/// per restaurant with one short link, so it reads well in Mail and Messages alike.
+/// per restaurant, so it reads well in Mail and Messages alike.
 ///
 ///     Cantinetta — Italian · $$$ · 4.3★ (596)
 ///     3650 Wallingford Ave N, Seattle
 ///     Clean: no violations in 1 inspection over the past year
-///     https://maps.google.com/?cid=11791213424388461949
+///     Google Maps: https://maps.google.com/?cid=11791213424388461949
+///     Inspection report: https://experience.arcgis.com/…
 enum ShareText {
     static func text(for restaurants: [Restaurant], lookbackYears: Int) -> String {
         restaurants.map { entry(for: $0, lookbackYears: lookbackYears) }.joined(separator: "\n\n")
@@ -32,7 +33,10 @@ enum ShareText {
         }
         lines.append(record(restaurant.inspections, lookbackYears: lookbackYears))
         if let url = ExternalLinks.googleMaps(for: restaurant) {
-            lines.append(url.absoluteString)
+            lines.append("Google Maps: \(url.absoluteString)")
+        }
+        if let url = ExternalLinks.kingCountyReport(for: restaurant) {
+            lines.append("Inspection report: \(url.absoluteString)")
         }
         return lines.joined(separator: "\n")
     }
