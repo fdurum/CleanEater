@@ -86,7 +86,7 @@ struct ContentView: View {
     private func matchesName(_ restaurant: Restaurant) -> Bool {
         let words = KingCountyBusinessMap.searchWords(in: nameQuery)
         guard !words.isEmpty else { return true }
-        let names = [restaurant.displayName, restaurant.name, restaurant.google?.name]
+        let names = [restaurant.displayName, restaurant.name, restaurant.matchedGoogle?.name]
             .compactMap { $0 }
             .flatMap(KingCountyBusinessMap.searchWords(in:))
             .joined(separator: " ")

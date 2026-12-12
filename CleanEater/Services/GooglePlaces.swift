@@ -24,7 +24,7 @@ struct GooglePlaces: Sendable {
     var session: URLSession = .shared
 
     func details(for restaurant: Restaurant) async throws -> GoogleDetails {
-        if let cached = await GoogleDetailsCache.shared.details(for: restaurant.id) {
+        if let cached = await GoogleDetailsCache.shared.details(for: restaurant) {
             return cached
         }
         let details = try await fetchDetails(for: restaurant)
@@ -75,7 +75,8 @@ struct GooglePlaces: Sendable {
     private func fetchDetails(for restaurant: Restaurant) async throws -> GoogleDetails {
         let body = SearchRequest(
             textQuery: "\(restaurant.publicName), \(restaurant.searchLocation)",
-            pageSize: 1,
+            // A few candidates, since the top answer can be the building rather than the restaurant.
+            pageSize: 5,
             locationBias: .init(circle: .init(
                 center: .init(latitude: restaurant.coordinate.latitude, longitude: restaurant.coordinate.longitude),
                 radius: 500
@@ -95,10 +96,12 @@ struct GooglePlaces: Sendable {
             throw GooglePlacesError(statusCode: statusCode, message: message)
         }
 
-        guard let place = try JSONDecoder().decode(SearchResponse.self, from: data).places?.first,
-              let location = place.location,
-              restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
-        else { return GoogleDetails() }
+        let places = try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []
+        guard let place = places.first(where: { place in
+            guard let location = place.location, let name = place.displayName?.text else { return false }
+            return restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
+                && BusinessName.plausiblySame(kingCounty: restaurant.name, google: name)
+        }) else { return GoogleDetails() }
 
         return GoogleDetails(
             cuisine: Self.cuisine(primaryType: place.primaryType, displayName: place.primaryTypeDisplayName?.text),
@@ -191,8 +194,13 @@ actor GoogleDetailsCache {
         }
     }
 
-    func details(for id: String) -> GoogleDetails? {
-        guard let entry = entries[id], entry.fetched.timeIntervalSinceNow > -Self.maxAge else { return nil }
+    func details(for restaurant: Restaurant) -> GoogleDetails? {
+        guard let entry = entries[restaurant.id], entry.fetched.timeIntervalSinceNow > -Self.maxAge else { return nil }
+        // Answers saved before names were checked can be for a different place, such as
+        // the building a restaurant is in; ask again.
+        if let name = entry.details.googleName, !BusinessName.plausiblySame(kingCounty: restaurant.name, google: name) {
+            return nil
+        }
         // Answers saved before the app asked for the name and link have a rating but
         // neither; ask again so those restaurants get Google's name and direct link.
         if entry.details.rating != nil, entry.details.googleName == nil { return nil }

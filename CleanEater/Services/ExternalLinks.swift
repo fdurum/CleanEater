@@ -16,7 +16,7 @@ enum ExternalLinks {
     /// The place's own Google Maps page (rating, reviews) when Google gave us one,
     /// otherwise a Google Maps search for it. Kept short, since it ends up in messages.
     static func googleMaps(for restaurant: Restaurant) -> URL? {
-        if let direct = restaurant.google?.googleMapsURL,
+        if let direct = restaurant.matchedGoogle?.googleMapsURL,
            var components = URLComponents(url: direct, resolvingAgainstBaseURL: false) {
             // Only the place ID matters; Google appends a long tracking parameter.
             components.queryItems = components.queryItems?.filter { $0.name == "cid" }

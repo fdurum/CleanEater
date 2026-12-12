@@ -16,22 +16,35 @@ struct Restaurant: Identifiable, Hashable, Codable, Sendable {
     var coordinate: Coordinate { listing.coordinate }
     var riskCategory: Int? { listing.riskCategory }
 
-    var cuisine: String? { google?.cuisine }
-    var rating: Double? { google?.rating }
-    var ratingCount: Int? { google?.ratingCount }
-    var priceLevel: Int? { google?.priceLevel }
+    /// Google's details, unless Google's name shows they describe a different place,
+    /// such as the apartment building a restaurant is in.
+    var matchedGoogle: GoogleDetails? {
+        guard let google else { return nil }
+        if let googleName = google.googleName, !BusinessName.plausiblySame(kingCounty: name, google: googleName) {
+            return nil
+        }
+        return google
+    }
+
+    /// The saved Google answer is for a different place, so it needs looking up again.
+    var hasMismatchedGoogle: Bool { google != nil && matchedGoogle == nil }
+
+    var cuisine: String? { matchedGoogle?.cuisine }
+    var rating: Double? { matchedGoogle?.rating }
+    var ratingCount: Int? { matchedGoogle?.ratingCount }
+    var priceLevel: Int? { matchedGoogle?.priceLevel }
 
     /// The name people know it by, for searching other sites: Google's when available,
     /// otherwise King County's without chain store numbers.
     var publicName: String {
-        if let name = google?.name, !name.isEmpty { return name }
+        if let name = matchedGoogle?.name, !name.isEmpty { return name }
         return kingCountyName
     }
 
     /// For display: Google's name, or King County's all-caps name in title case without
     /// legal suffixes ("EL GAUCHO SEATTLE LLC" → "El Gaucho Seattle").
     var displayName: String {
-        if let name = google?.name, !name.isEmpty { return name }
+        if let name = matchedGoogle?.name, !name.isEmpty { return name }
         return kingCountyName.localizedCapitalized
     }
 
@@ -95,4 +108,38 @@ struct GoogleDetails: Hashable, Codable, Sendable {
 
     /// Saved before the app asked Google for the name and link.
     var hasOutdatedCacheFormat: Bool { rating != nil && googleName == nil }
+}
+
+/// Whether Google's name for a place is plausibly the business King County inspected.
+/// Google sometimes answers an address search with the building instead, such as
+/// "Vin Apartments" for "FREMONT HARVEST" at the same address.
+enum BusinessName {
+    static func plausiblySame(kingCounty: String, google: String) -> Bool {
+        let county = words(kingCounty), place = words(google)
+        guard !county.isEmpty, !place.isEmpty else { return false }
+        // "KOKKA KU" vs "Kokka Ku Japanese Steak House"; "PETOSKEYS" vs "Petoskey's".
+        let countyJoined = county.joined(), placeJoined = place.joined()
+        if countyJoined.contains(placeJoined) || placeJoined.contains(countyJoined) { return true }
+        // "ELIPS LLC DBA PHO WORLD" vs "Pho World": a distinctive word in common.
+        return !Set(county.filter(isDistinctive)).isDisjoint(with: place.filter(isDistinctive))
+    }
+
+    /// Upper-cased letters and digits, with apostrophes dropped so "Petoskey's" is one word.
+    private static func words(_ name: String) -> [String] {
+        name.uppercased()
+            .replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "\u{2019}", with: "")
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    private static func isDistinctive(_ word: String) -> Bool {
+        word.count >= 3 && !genericWords.contains(word)
+    }
+
+    private static let genericWords: Set<String> = [
+        "THE", "AND", "LLC", "INC", "CORP", "LTD", "DBA", "COMPANY",
+        "RESTAURANT", "RESTAURANTS", "CAFE", "BAR", "GRILL", "KITCHEN", "FOOD", "FOODS",
+        "SEATTLE", "BELLEVUE", "STORE", "SHOP", "HOUSE", "MARKET",
+    ]
 }
