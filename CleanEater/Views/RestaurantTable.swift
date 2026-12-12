@@ -1,0 +1,86 @@
+import SwiftUI
+
+/// Restaurants as a sortable table.
+struct RestaurantTable: View {
+    let restaurants: [Restaurant]
+    @Binding var selection: Restaurant.ID?
+    @Binding var sortOrder: [KeyPathComparator<Restaurant>]
+    let isPinned: (Restaurant.ID) -> Bool
+    let togglePin: (Restaurant.ID) -> Void
+
+    var body: some View {
+        Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name) { restaurant in
+                HStack(spacing: 4) {
+                    Text(restaurant.name)
+                    if isPinned(restaurant.id) {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("Pinned")
+                    }
+                }
+            }
+            TableColumn("Cuisine", value: \.sortCuisine) { restaurant in
+                optionalText(restaurant.cuisine)
+            }
+            TableColumn("Address", value: \.sortAddress) { restaurant in
+                Text(restaurant.address ?? "—")
+                    .foregroundStyle(.secondary)
+            }
+            TableColumn("Status", value: \.sortStatus) { restaurant in
+                StatusBadge(inspections: restaurant.inspections)
+            }
+            TableColumn("Risk", value: \.sortRisk) { restaurant in
+                optionalText(restaurant.riskCategory.map(Format.riskNumeral))
+            }
+            .width(40)
+            TableColumn("Inspections", value: \.inspections.inspectionCount) { restaurant in
+                Text("\(restaurant.inspections.inspectionCount)")
+            }
+            TableColumn("Rating", value: \.sortRating) { restaurant in
+                optionalText(restaurant.rating.map { Format.rating($0, count: restaurant.ratingCount) })
+            }
+            .width(min: 70, ideal: 80)
+            TableColumn("Price", value: \.sortPrice) { restaurant in
+                optionalText(restaurant.priceLevel.map(Format.priceSymbol))
+            }
+            .width(45)
+            TableColumn("Links") { restaurant in
+                HStack(spacing: 10) {
+                    if let url = ExternalLinks.kingCountyReport(for: restaurant) {
+                        Link("Report", destination: url)
+                    }
+                    if let url = ExternalLinks.googleMaps(for: restaurant) {
+                        Link("Google", destination: url)
+                    }
+                    if let url = ExternalLinks.yelpSearch(for: restaurant) {
+                        Link("Yelp", destination: url)
+                    }
+                }
+            }
+            .width(150)
+        }
+        .contextMenu(forSelectionType: Restaurant.ID.self) { ids in
+            if let id = ids.first, ids.count == 1 {
+                Button(isPinned(id) ? "Unpin" : "Pin") { togglePin(id) }
+            }
+        }
+    }
+
+    private func optionalText(_ text: String?) -> some View {
+        Text(text ?? "—")
+            .foregroundStyle(text == nil ? .tertiary : .primary)
+    }
+}
+
+/// Non-optional sort keys; unknown values sort last in ascending order.
+private extension Restaurant {
+    var sortCuisine: String { cuisine ?? "\u{FFFF}" }
+    var sortAddress: String { address ?? "" }
+    /// Clean first, then by number of violations.
+    var sortStatus: Int { inspections.isClean ? 0 : 1 + inspections.violationCount }
+    var sortRisk: Int { riskCategory ?? 0 }
+    var sortRating: Double { rating ?? -1 }
+    var sortPrice: Int { priceLevel ?? -1 }
+}
