@@ -49,8 +49,15 @@ public final class ComplianceSearchService {
     /// County's own geocoded points (no MapKit, no geocoding), with inspection history
     /// pulled in bulk by `business_id` — two round-trips regardless of result count.
     public func browseCleanRestaurants(in bounds: GeoBounds) async throws -> BrowseResult {
-        let cutoff = cutoffDate()
         let (businesses, truncated) = try await businessMap.fetchBusinesses(in: bounds)
+        return BrowseResult(results: try await results(for: businesses), truncated: truncated)
+    }
+
+    /// Current inspection summaries for specific King County businesses — used by
+    /// browsing and to refresh pinned restaurants.
+    public func results(for businesses: [KingCountyBusinessPoint]) async throws -> [CleanRestaurantResult] {
+        guard !businesses.isEmpty else { return [] }
+        let cutoff = cutoffDate()
         let ids = businesses.map(\.businessID)
         async let rowsRequest = inspectionService.fetchInspections(businessIDs: ids, since: cutoff)
         async let firstDatesRequest = inspectionService.fetchFirstInspectionDates(businessIDs: ids)
@@ -58,7 +65,7 @@ public final class ComplianceSearchService {
         let firstDates = try await firstDatesRequest
         let rowsByBusiness = Dictionary(grouping: rows) { $0.businessID ?? "" }
 
-        let results = businesses.map { business -> CleanRestaurantResult in
+        return businesses.map { business -> CleanRestaurantResult in
             let summary = InspectionAggregator.summarize(rows: rowsByBusiness[business.businessID] ?? [], since: cutoff)
             let place = PlaceCandidate(
                 id: business.businessID,
@@ -82,7 +89,6 @@ public final class ComplianceSearchService {
                 riskCategory: business.riskCategory
             )
         }
-        return BrowseResult(results: results, truncated: truncated)
     }
 
     private func cutoffDate() -> Date {

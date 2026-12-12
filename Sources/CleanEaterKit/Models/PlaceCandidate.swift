@@ -2,7 +2,7 @@ import Foundation
 
 /// A restaurant/place returned by a search provider (e.g. `MKLocalSearch` via
 /// `CleanEaterMapKit`), before it has been matched against King County's data.
-public struct PlaceCandidate: Identifiable, Hashable, Sendable {
+public struct PlaceCandidate: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let name: String
     public let streetAddress: String?

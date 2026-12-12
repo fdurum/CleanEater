@@ -9,6 +9,8 @@ import SwiftUI
 struct RestaurantMapView: View {
     @ObservedObject var viewModel: SearchViewModel
     let results: [CleanRestaurantResult]
+    let pinnedIDs: Set<String>
+    let onTogglePin: (CleanRestaurantResult.ID) -> Void
     let lookbackYears: Int
 
     /// Seattle, so the map opens somewhere sensible (and with `visibleRegion` already
@@ -28,12 +30,21 @@ struct RestaurantMapView: View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition, selection: $viewModel.selection) {
                 ForEach(results) { result in
+                    let isPinned = pinnedIDs.contains(result.id)
                     Annotation(result.place.name, coordinate: result.place.coordinate.clLocationCoordinate) {
                         VStack(spacing: 4) {
-                            Image(systemName: "mappin.circle.fill")
+                            Image(systemName: isPinned ? "pin.circle.fill" : "mappin.circle.fill")
                                 .font(.title2)
                                 .foregroundStyle(result.summary.isClean ? Color.green : Color.orange)
+                                .overlay {
+                                    if isPinned {
+                                        Circle().strokeBorder(Color.yellow, lineWidth: 2)
+                                    }
+                                }
                             CleanBadge(isClean: result.summary.isClean)
+                        }
+                        .contextMenu {
+                            Button(isPinned ? "Unpin" : "Pin") { onTogglePin(result.id) }
                         }
                     }
                     .tag(result.id)

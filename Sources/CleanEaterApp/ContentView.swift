@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var viewModel = SearchViewModel()
+    @StateObject private var pinnedStore = PinnedStore()
 
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
@@ -18,11 +19,37 @@ struct ContentView: View {
     @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? RestaurantMapView.initialRegion
 
     private var visibleResults: [CleanRestaurantResult] {
-        viewModel.results.filter { result in
-            (showAllResults || result.summary.isClean)
-                && passesRiskFilter(result)
-                && (!requireFullHistory || result.summary.historyCoversWindow)
-        }
+        viewModel.results.filter(passesFilters)
+    }
+
+    private func passesFilters(_ result: CleanRestaurantResult) -> Bool {
+        (showAllResults || result.summary.isClean)
+            && passesRiskFilter(result)
+            && (!requireFullHistory || result.summary.historyCoversWindow)
+    }
+
+    /// What the Map and List show: the search results that pass the filters, plus every
+    /// pinned restaurant, which ignores the filters and outlives the search.
+    private var displayedResults: [CleanRestaurantResult] {
+        var shown = viewModel.results.filter { pinnedStore.isPinned($0.id) || passesFilters($0) }
+        let shownIDs = Set(shown.map(\.id))
+        shown += pinnedStore.pinned.filter { !shownIDs.contains($0.id) }
+        return shown
+    }
+
+    private var tableResults: [CleanRestaurantResult] {
+        viewMode == .pinned ? pinnedStore.pinned : displayedResults
+    }
+
+    private var selectedResult: CleanRestaurantResult? {
+        guard let selection = viewModel.selection else { return nil }
+        return viewModel.results.first { $0.id == selection }
+            ?? pinnedStore.pinned.first { $0.id == selection }
+    }
+
+    private func togglePin(_ id: CleanRestaurantResult.ID) {
+        let result = viewModel.results.first { $0.id == id } ?? pinnedStore.pinned.first { $0.id == id }
+        if let result { pinnedStore.toggle(result) }
     }
 
     private var allRiskCategoriesSelected: Bool {
@@ -70,12 +97,14 @@ struct ContentView: View {
         NavigationStack {
             Group {
                 switch viewMode {
-                case .list:
+                case .list, .pinned:
                     resultsList
                 case .map:
                     RestaurantMapView(
                         viewModel: viewModel,
-                        results: visibleResults,
+                        results: displayedResults,
+                        pinnedIDs: pinnedStore.pinnedIDs,
+                        onTogglePin: togglePin,
                         lookbackYears: lookbackYears,
                         cameraPosition: $cameraPosition,
                         visibleRegion: $visibleRegion
@@ -93,6 +122,12 @@ struct ContentView: View {
                         .padding(.bottom, 10)
                 }
             }
+            .onChange(of: viewModel.results) { _, results in
+                pinnedStore.update(from: results)
+            }
+            .task(id: lookbackYears) {
+                await pinnedStore.refresh(lookbackYears: lookbackYears)
+            }
             .onChange(of: googlePlacesKeyRevision) {
                 hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
             }
@@ -108,6 +143,17 @@ struct ContentView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
+                ToolbarItem(placement: .automatic) {
+                    let isPinned = viewModel.selection.map(pinnedStore.isPinned) ?? false
+                    Button {
+                        if let selection = viewModel.selection { togglePin(selection) }
+                    } label: {
+                        Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
+                    }
+                    .keyboardShortcut("d", modifiers: .command)
+                    .disabled(viewModel.selection == nil)
+                    .help(isPinned ? "Unpin this restaurant (⌘D)" : "Pin this restaurant so it stays on the map and list (⌘D)")
                 }
                 ToolbarItem(placement: .automatic) {
                     Menu(riskMenuTitle) {
@@ -130,8 +176,12 @@ struct ContentView: View {
             }
         }
         .inspector(isPresented: $showInspector) {
-            if let selected = viewModel.selectedResult {
-                RestaurantDetailView(result: selected)
+            if let selected = selectedResult {
+                RestaurantDetailView(
+                    result: selected,
+                    isPinned: pinnedStore.isPinned(selected.id),
+                    onTogglePin: { pinnedStore.toggle(selected) }
+                )
             } else {
                 ContentUnavailableView("No Selection", systemImage: "fork.knife.circle")
             }
@@ -142,7 +192,7 @@ struct ContentView: View {
     }
 
     private enum ResultsViewMode: String, CaseIterable, Identifiable {
-        case list, map
+        case list, map, pinned
 
         var id: Self { self }
 
@@ -150,34 +200,49 @@ struct ContentView: View {
             switch self {
             case .list: return "List"
             case .map: return "Map"
+            case .pinned: return "Pinned"
             }
         }
     }
 
     @ViewBuilder
     private var resultsList: some View {
-        if let errorMessage = viewModel.errorMessage {
+        if viewMode == .pinned, pinnedStore.pinned.isEmpty {
+            ContentUnavailableView(
+                "No Pinned Restaurants",
+                systemImage: "pin",
+                description: Text("Select a restaurant and click Pin (⌘D), or right-click it. Pinned restaurants stay on the map and list across searches.")
+            )
+        } else if viewMode != .pinned, let errorMessage = viewModel.errorMessage {
             ContentUnavailableView {
                 Label("Search Problem", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(errorMessage)
             }
-        } else if viewModel.results.isEmpty {
+        } else if tableResults.isEmpty, viewModel.results.isEmpty {
             ContentUnavailableView(
                 "Nothing Searched Yet",
                 systemImage: "map",
                 description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d} The results show up here too.")
             )
-        } else if visibleResults.isEmpty {
+        } else if tableResults.isEmpty {
             ContentUnavailableView(
                 "No Clean Restaurants Here",
                 systemImage: "fork.knife",
                 description: Text(emptyStateDescription)
             )
         } else {
-            Table(visibleResults.sorted(using: sortOrder), selection: $viewModel.selection, sortOrder: $sortOrder) {
+            Table(tableResults.sorted(using: sortOrder), selection: $viewModel.selection, sortOrder: $sortOrder) {
                 TableColumn("Name", value: \.sortName) { result in
-                    Text(result.place.name)
+                    HStack(spacing: 4) {
+                        Text(result.place.name)
+                        if pinnedStore.isPinned(result.id) {
+                            Image(systemName: "pin.fill")
+                                .font(.caption)
+                                .foregroundStyle(.yellow)
+                                .accessibilityLabel("Pinned")
+                        }
+                    }
                 }
                 TableColumn("Cuisine", value: \.sortCuisine) { result in
                     Text(result.cuisine ?? "—")
@@ -209,6 +274,11 @@ struct ContentView: View {
                     }
                 }
                 .width(90)
+            }
+            .contextMenu(forSelectionType: CleanRestaurantResult.ID.self) { ids in
+                if let id = ids.first, ids.count == 1 {
+                    Button(pinnedStore.isPinned(id) ? "Unpin" : "Pin") { togglePin(id) }
+                }
             }
         }
     }

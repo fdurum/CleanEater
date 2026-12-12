@@ -222,6 +222,15 @@ public struct KingCountyBusinessPoint: Sendable {
     public let coordinate: Coordinate
     /// King County's risk category, 1 (lowest) to 3 (highest).
     public let riskCategory: Int?
+
+    public init(businessID: String, name: String, address: String?, city: String?, coordinate: Coordinate, riskCategory: Int?) {
+        self.businessID = businessID
+        self.name = name
+        self.address = address
+        self.city = city
+        self.coordinate = coordinate
+        self.riskCategory = riskCategory
+    }
 }
 
 /// King County's own geocoded point for every food business — the ArcGIS feature layer

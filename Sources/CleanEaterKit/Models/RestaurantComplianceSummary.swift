@@ -1,7 +1,7 @@
 import Foundation
 
 /// The result of aggregating a business's inspection rows over a lookback window.
-public struct RestaurantComplianceSummary: Hashable, Sendable {
+public struct RestaurantComplianceSummary: Hashable, Sendable, Codable {
     public let inspectionCount: Int
     public let violationCount: Int
     public let mostRecentInspectionDate: Date?
@@ -52,7 +52,7 @@ public struct RestaurantComplianceSummary: Hashable, Sendable {
 }
 
 /// A place plus its King County compliance record, ready to display.
-public struct CleanRestaurantResult: Identifiable, Hashable, Sendable {
+public struct CleanRestaurantResult: Identifiable, Hashable, Sendable, Codable {
     public let place: PlaceCandidate
     public let summary: RestaurantComplianceSummary
     /// King County's risk category, 1 (lowest) to 3 (highest), when known.

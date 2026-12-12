@@ -2,6 +2,8 @@ import SwiftUI
 
 struct RestaurantDetailView: View {
     let result: CleanRestaurantResult
+    let isPinned: Bool
+    let onTogglePin: () -> Void
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -13,9 +15,19 @@ struct RestaurantDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(result.place.name)
-                        .font(.title2)
-                        .fontWeight(.semibold)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(result.place.name)
+                            .font(.title2)
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Button(action: onTogglePin) {
+                            Image(systemName: isPinned ? "pin.fill" : "pin")
+                                .foregroundStyle(isPinned ? Color.yellow : Color.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(isPinned ? "Unpin" : "Pin")
+                        .accessibilityLabel(isPinned ? "Unpin" : "Pin")
+                    }
                     if let address = result.place.streetAddress {
                         Text([address, result.place.city].compactMap { $0 }.joined(separator: ", "))
                             .foregroundStyle(.secondary)
