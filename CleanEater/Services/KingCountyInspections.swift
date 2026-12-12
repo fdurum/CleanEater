@@ -1,94 +1,80 @@
 import Foundation
 
-/// King County's Socrata inspection dataset (`r878-4sxa`, 2021 onward).
+/// King County's Socrata inspection dataset (`r878-4sxa`, 2021 onward), downloaded whole
+/// as one summary row per inspection visit.
 struct KingCountyInspections: Sendable {
     private static let endpoint = URL(string: "https://data.kingcounty.gov/resource/r878-4sxa.json")!
-    /// Business IDs per request, keeping URLs a sane length. Chunks run in parallel.
-    private static let chunkSize = 250
+    /// Rows per request when paging through the dataset.
+    private static let pageSize = 50_000
 
     var session: URLSession = .shared
 
-    /// Every inspection row for these businesses on or after `windowStart`.
-    func rows(for businessIDs: [String], since windowStart: Date) async throws -> [InspectionRow] {
-        let start = Self.timestamp(windowStart)
-        return try await fetchInChunks(businessIDs) { list in
-            [
-                // Only the columns InspectionRow decodes, which halves the download.
-                URLQueryItem(name: "$select", value: "business_id,inspection_serial_num,inspection_date,inspection_type,inspection_closed_business,violation_type,violation_description,grade"),
-                URLQueryItem(name: "$where", value: "inspection_date >= '\(start)' AND business_id in (\(list))"),
-                URLQueryItem(name: "$limit", value: "50000"),
-            ]
-        }
+    /// When King County last changed the dataset, to skip downloads when nothing's new.
+    func lastChanged() async throws -> Date? {
+        let rows: [LastChanged] = try await fetch([
+            URLQueryItem(name: "$select", value: "max(:updated_at) as changed"),
+        ])
+        return rows.first?.changed
     }
 
-    /// Each business's full record of inspection dates, at any date, with how many
-    /// violations each one found.
-    func history(for businessIDs: [String]) async throws -> [String: InspectionHistory] {
-        let rows: [Visit] = try await fetchInChunks(businessIDs) { list in
-            [
-                URLQueryItem(name: "$select", value: "business_id, inspection_date, grade, count(violation_type) as violations, count(violation_description) as descriptions"),
-                URLQueryItem(name: "$where", value: "business_id in (\(list))"),
+    /// Every inspection visit on record, by business ID, oldest first. One visit has a row
+    /// per violation in the dataset; these are grouped back into visits.
+    func allVisits() async throws -> [String: [InspectionVisit]] {
+        var rows: [Visit] = []
+        while true {
+            let page: [Visit] = try await fetch([
+                URLQueryItem(name: "$select", value: "business_id, inspection_date, grade, max(inspection_closed_business) as closed, count(violation_type) as violations, count(violation_description) as descriptions"),
                 URLQueryItem(name: "$group", value: "business_id, inspection_date, grade"),
-                URLQueryItem(name: "$limit", value: "50000"),
-            ]
+                URLQueryItem(name: "$order", value: "business_id, inspection_date, grade"),
+                URLQueryItem(name: "$limit", value: String(Self.pageSize)),
+                URLQueryItem(name: "$offset", value: String(rows.count)),
+            ])
+            rows += page
+            if page.count < Self.pageSize { break }
         }
         return Dictionary(grouping: rows, by: \.business_id).mapValues { visits in
-            InspectionHistory(visits: visits.map {
-                (date: $0.inspection_date, violations: max(Int($0.violations) ?? 0, Int($0.descriptions) ?? 0), grade: $0.grade)
-            })
+            visits.map { visit in
+                InspectionVisit(
+                    date: visit.inspection_date,
+                    grade: visit.grade,
+                    // A violation row normally has both a type and a description; count either.
+                    violations: max(Int(visit.violations) ?? 0, Int(visit.descriptions) ?? 0),
+                    closed: visit.closed?.caseInsensitiveCompare("Yes") == .orderedSame
+                )
+            }
         }
     }
 
-    /// One inspection date; Socrata returns the counts as strings.
-    private struct Visit: Decodable {
+    /// Socrata returns aggregates as strings.
+    private struct Visit: Decodable, Sendable {
         let business_id: String
         let inspection_date: Date
         let grade: String?
+        let closed: String?
         let violations: String
         let descriptions: String
     }
 
-    private func fetchInChunks<Row: Decodable & Sendable>(
-        _ businessIDs: [String],
-        query: @escaping @Sendable (_ quotedIDList: String) -> [URLQueryItem]
-    ) async throws -> [Row] {
-        let ids = Array(Set(businessIDs.filter { !$0.isEmpty }))
-        let chunks = stride(from: 0, to: ids.count, by: Self.chunkSize).map {
-            ids[$0..<min($0 + Self.chunkSize, ids.count)]
-                .map { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }
-                .joined(separator: ",")
-        }
-        return try await withThrowingTaskGroup(of: [Row].self) { group in
-            for list in chunks {
-                var components = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false)!
-                components.queryItems = query(list)
-                let url = components.url!
-                group.addTask { try await fetch(url) }
-            }
-            var all: [Row] = []
-            for try await rows in group { all += rows }
-            return all
-        }
+    private struct LastChanged: Decodable, Sendable {
+        let changed: Date?
     }
 
-    private func fetch<Row: Decodable>(_ url: URL) async throws -> [Row] {
-        let (data, response) = try await session.data(from: url)
+    private func fetch<Row: Decodable>(_ items: [URLQueryItem]) async throws -> [Row] {
+        var components = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false)!
+        components.queryItems = items
+        let (data, response) = try await session.data(from: components.url!)
         try KingCountyError.check(response)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let text = try container.decode(String.self)
-            // Socrata floating timestamps, e.g. "2024-03-05T00:00:00.000".
+            // Socrata timestamps: "2024-03-05T00:00:00.000" (floating) or with a "Z".
             guard let date = Self.responseFormatter.date(from: String(text.prefix(19))) else {
                 throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unrecognized date: \(text)")
             }
             return date
         }
         return try decoder.decode([Row].self, from: data)
-    }
-
-    private static func timestamp(_ date: Date) -> String {
-        responseFormatter.string(from: date)
     }
 
     private static let responseFormatter: DateFormatter = {

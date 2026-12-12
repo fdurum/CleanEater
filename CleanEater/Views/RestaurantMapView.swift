@@ -1,19 +1,17 @@
 import MapKit
 import SwiftUI
 
-/// Restaurants on a map, with "Search This Area" for the visible region. Markers are
-/// green for clean, blue for Excellent but not clean, orange otherwise; pinned ones show a pin.
+/// Restaurants on a map, updating as it's panned and zoomed. Markers are green for clean,
+/// blue for Excellent but not clean, orange otherwise; pinned ones show a pin.
 struct RestaurantMapView: View {
     let restaurants: [Restaurant]
     let pinnedIDs: Set<Restaurant.ID>
-    let search: SearchModel
     @Binding var selection: Restaurant.ID?
-    /// Showing pinned restaurants rather than the searched area.
-    let showingPinned: Bool
     /// Owned by the parent so the map keeps its place when switching views.
     @Binding var cameraPosition: MapCameraPosition
     @Binding var visibleRegion: MKCoordinateRegion?
-    let searchArea: (GeoBounds) -> Void
+    /// Shown over the map, e.g. when there are too many restaurants to show them all.
+    let note: String?
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -46,44 +44,15 @@ struct RestaurantMapView: View {
                 }
             }
 
-            banner
-        }
-    }
-
-    private var banner: some View {
-        Group {
-            if let errorMessage = search.errorMessage {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-            } else {
-                HStack(spacing: 8) {
-                    Button {
-                        guard let visibleRegion else { return }
-                        searchArea(visibleRegion.bounds)
-                    } label: {
-                        if search.isSearching {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Search This Area", systemImage: "arrow.clockwise")
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help("Find King County restaurants in the visible area (⌘R)")
-                    .disabled(search.isSearching || visibleRegion == nil)
-
-                    if search.wasTruncated, !showingPinned {
-                        Divider().frame(height: 14)
-                        Text(search.searchedName == nil ? "Too many to show all — zoom in" : "Too many matches — try a longer name")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            if let note {
+                Text(note)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.thinMaterial, in: Capsule())
+                    .padding(.top, 12)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.thinMaterial, in: Capsule())
-        .padding(.top, 12)
     }
 }

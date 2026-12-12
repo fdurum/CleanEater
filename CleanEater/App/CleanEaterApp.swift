@@ -2,13 +2,17 @@ import SwiftUI
 
 @main
 struct CleanEaterApp: App {
-    /// One set of pins for the whole app, shared by every window.
+    /// King County's data, and the pins: one of each for the whole app, shared by every window.
+    @State private var store = RestaurantStore(
+        lookbackYears: UserDefaults.standard.object(forKey: SettingsKey.lookbackYears) as? Int ?? SettingsDefault.lookbackYears
+    )
     @State private var pins = PinnedStore()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .frame(minWidth: 900, minHeight: 520)
+                .environment(store)
                 .environment(pins)
         }
 

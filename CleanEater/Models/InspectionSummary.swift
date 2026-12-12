@@ -48,49 +48,33 @@ struct InspectionSummary: Hashable, Codable, Sendable {
     }
 
     /// For a business not yet looked up.
-    static let empty = InspectionSummary(rows: [], windowStart: .distantPast, history: nil)
+    static let empty = InspectionSummary(visits: [], windowStart: .distantPast)
 
-    /// - Parameter rows: This business's rows; any outside the window are ignored.
-    /// - Parameter history: Every inspection on record, for the clean age and latest grade.
-    init(rows: [InspectionRow], windowStart: Date, history: InspectionHistory?) {
-        let inWindow = rows.filter { $0.inspectionDate >= windowStart }
-        // Group rows into visits by King County's visit ID, falling back to date + type.
-        let visits = Set(inWindow.map { row in
-            row.inspectionSerialNumber.flatMap { $0.isEmpty ? nil : $0 }
-                ?? "\(row.inspectionDate.timeIntervalSince1970)|\(row.inspectionType ?? "")"
-        })
-        let mostRecentInWindow = inWindow.max { $0.inspectionDate < $1.inspectionDate }
+    /// - Parameter visits: Every inspection on record for the business, at any date.
+    init(visits: [InspectionVisit], windowStart: Date) {
+        let inWindow = visits.filter { $0.date >= windowStart }
+        let first = visits.map(\.date).min(), latest = visits.map(\.date).max()
+        let lastViolation = visits.filter { $0.violations > 0 }.map(\.date).max()
 
-        inspectionCount = visits.count
-        violationCount = inWindow.filter(\.isViolation).count
-        mostRecentInspectionDate = history?.latestInspection ?? mostRecentInWindow?.inspectionDate
-        mostRecentGrade = history?.latestGrade ?? mostRecentInWindow?.grade
-        wasClosed = inWindow.contains(where: \.closedBusiness)
-        firstInspectionOnRecord = history?.firstInspection
-        lastViolationOnRecord = history?.lastViolation
-        cleanRunStart = history?.cleanRunStart
+        inspectionCount = inWindow.count
+        violationCount = inWindow.reduce(0) { $0 + $1.violations }
+        mostRecentInspectionDate = latest
+        mostRecentGrade = visits.filter { $0.date == latest }.compactMap(\.grade).first
+        wasClosed = inWindow.contains(where: \.closed)
+        firstInspectionOnRecord = first
+        lastViolationOnRecord = lastViolation
+        cleanRunStart = lastViolation.map { last in
+            visits.filter { $0.date > last }.map(\.date).min()
+        } ?? first
         self.windowStart = windowStart
     }
 }
 
-/// A business's inspection dates at any date, with how many violations each found.
-struct InspectionHistory: Sendable {
-    let firstInspection: Date?
-    let latestInspection: Date?
-    let latestGrade: String?
-    let lastViolation: Date?
-    let cleanRunStart: Date?
-
-    init(visits: [(date: Date, violations: Int, grade: String?)]) {
-        let dates = visits.map(\.date)
-        let first = dates.min(), latest = dates.max()
-        let lastViolation = visits.filter { $0.violations > 0 }.map(\.date).max()
-        firstInspection = first
-        latestInspection = latest
-        latestGrade = visits.filter { $0.date == latest }.compactMap(\.grade).first
-        self.lastViolation = lastViolation
-        cleanRunStart = lastViolation.map { last in
-            visits.filter { $0.date > last }.map(\.date).min()
-        } ?? first
-    }
+/// One inspection visit, summarised: its date, King County's grade, how many violations
+/// it found, and whether it closed the business.
+struct InspectionVisit: Hashable, Codable, Sendable {
+    let date: Date
+    let grade: String?
+    let violations: Int
+    let closed: Bool
 }

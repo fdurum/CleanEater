@@ -2,7 +2,8 @@ import MapKit
 import SwiftUI
 
 struct ContentView: View {
-    @State private var search = SearchModel()
+    /// King County's data, kept locally and shared by every window.
+    @Environment(RestaurantStore.self) private var store
     /// Shared by every window, so a pin made in one shows in all of them.
     @Environment(PinnedStore.self) private var pins
     @State private var filters = RestaurantFilters()
@@ -12,7 +13,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.source) private var source: RestaurantSource = .area
 
     @State private var viewMode: ViewMode = .map
-    /// The toolbar search field: narrows what's shown as you type; Return searches all of King County.
+    /// The toolbar search field: narrows what's shown as you type.
     @State private var nameQuery = ""
     @State private var selection: Set<Restaurant.ID> = []
     @State private var showInspector = false
@@ -21,41 +22,56 @@ struct ContentView: View {
     @State private var cameraPosition: MapCameraPosition = .region(SavedMapRegion.load() ?? MKCoordinateRegion.seattle)
     @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? MKCoordinateRegion.seattle
 
+    /// More markers than this make the map sluggish.
+    private static let maxMarkers = 500
+
     var body: some View {
+        let results = self.results
         NavigationSplitView {
             Sidebar(source: $source, filters: filters, pins: pins, share: share)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
         } detail: {
-            content
-                .safeAreaInset(edge: .bottom) { googleNotice }
-                .inspector(isPresented: $showInspector) {
-                    inspector
-                        .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
+            Group {
+                if !store.hasData {
+                    firstLaunch
+                } else {
+                    content(results)
                 }
-                .toolbar { toolbar }
+            }
+            .safeAreaInset(edge: .bottom) { notice }
+            .inspector(isPresented: $showInspector) {
+                inspector
+                    .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
+            }
+            .toolbar { toolbar }
         }
         .searchable(text: $nameQuery, placement: .toolbar, prompt: "Restaurant Name")
-        .onSubmit(of: .search) { searchKingCounty() }
         .navigationTitle("CleanEater")
-        .navigationSubtitle(subtitle)
+        .navigationSubtitle(subtitle(results))
         .onChange(of: selection) { _, newValue in
             if !newValue.isEmpty { showInspector = true }
         }
         .onChange(of: source) { _, newSource in
-            selection = selection.filter { id in listResults.contains { $0.id == id } }
             if newSource == .pinned, viewMode == .map { fitMapToPins() }
         }
-        .onChange(of: search.restaurants) { _, restaurants in
-            pins.update(from: restaurants)
+        .onChange(of: store.revision) {
+            pins.update(using: { store.restaurant($0) })
         }
         .onChange(of: googleKeyRevision) {
             hasGoogleKey = !GooglePlacesKey.load().isEmpty
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await store.syncIfStale() }
+        }
+        .task {
+            await store.start()
+        }
         .task(id: lookbackYears) {
-            await pins.refresh(lookbackYears: lookbackYears)
+            store.setLookbackYears(lookbackYears)
+            pins.update(using: { store.restaurant($0) })
         }
         .task(id: GoogleLookup(ids: googleLookupIDs, keyRevision: googleKeyRevision)) {
-            await search.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load())
+            await store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load())
         }
         .task(id: GoogleLookup(ids: pins.ids, keyRevision: googleKeyRevision)) {
             await pins.loadGoogleDetails(apiKey: GooglePlacesKey.load())
@@ -64,21 +80,37 @@ struct ContentView: View {
 
     // MARK: - What's shown
 
-    /// The search results passing the filters. Pinned ones within the search ignore the filters.
-    private var searchResults: [Restaurant] {
-        search.restaurants.filter { pins.isPinned($0.id) || filters.passes($0) }
+    /// The restaurants for the sidebar's choice, passing the filters (pins ignore them)
+    /// and narrowed by the search field.
+    private var results: [Restaurant] {
+        let candidates: [Restaurant]
+        switch source {
+        case .pinned:
+            return pins.restaurants.filter(matchesName)
+        case .county:
+            candidates = store.restaurants
+        case .area:
+            guard let bounds = visibleRegion?.bounds else { return [] }
+            candidates = store.restaurants.filter { bounds.contains($0.coordinate) }
+        }
+        return candidates.filter { (pins.isPinned($0.id) || filters.passes($0)) && matchesName($0) }
     }
 
-    /// The list: the search's results, or every pin, narrowed by the search field.
-    private var listResults: [Restaurant] {
-        (source == .pinned ? pins.restaurants : searchResults).filter(matchesName)
-    }
-
-    /// The map: the search plus every pin wherever it is, or only pins, narrowed by the search field.
-    private var mapResults: [Restaurant] {
-        if source == .pinned { return pins.restaurants.filter(matchesName) }
-        let shown = Set(searchResults.map(\.id))
-        return (searchResults + pins.restaurants.filter { !shown.contains($0.id) }).filter(matchesName)
+    /// The map: the results plus every pin wherever it is, at most `maxMarkers`, pins and
+    /// the best records first.
+    private func mapResults(_ results: [Restaurant]) -> (shown: [Restaurant], total: Int) {
+        var all = results
+        if source != .pinned {
+            let shown = Set(results.map(\.id))
+            all += pins.restaurants.filter { !shown.contains($0.id) && matchesName($0) }
+        }
+        guard all.count > Self.maxMarkers else { return (all, all.count) }
+        let ranked = all.sorted { a, b in
+            let pa = pins.isPinned(a.id), pb = pins.isPinned(b.id)
+            if pa != pb { return pa }
+            return a.inspections.standing < b.inspections.standing
+        }
+        return (Array(ranked.prefix(Self.maxMarkers)), all.count)
     }
 
     /// Whether a restaurant's Google or King County name contains every word typed in
@@ -93,30 +125,22 @@ struct ContentView: View {
         return words.allSatisfy(names.contains)
     }
 
-    /// Return in the search field: every King County business with that name, wherever it is.
-    private func searchKingCounty() {
-        let name = nameQuery.trimmingCharacters(in: .whitespaces)
-        // A single letter would match most of the county.
-        guard KingCountyBusinessMap.searchWords(in: name).contains(where: { $0.count >= 2 }) else { return }
-        source = .area
-        selection = []
-        Task {
-            await search.search(named: name, lookbackYears: lookbackYears)
-            let found = searchResults.isEmpty ? search.restaurants : searchResults
-            fitMap(to: found.map(\.coordinate))
-        }
-    }
-
-    /// Google is asked about everything passing the King County filters. Rating and price
-    /// filters can't apply until Google has answered.
+    /// Google is only asked about clean restaurants in the visible map area, plus whatever
+    /// is selected. Pins are looked up separately.
     private var googleLookupIDs: Set<Restaurant.ID> {
-        Set(search.restaurants.filter(filters.passesInspectionFilters).map(\.id))
+        var ids = selection
+        if let bounds = visibleRegion?.bounds {
+            for restaurant in store.restaurants where restaurant.inspections.isClean && bounds.contains(restaurant.coordinate) {
+                ids.insert(restaurant.id)
+            }
+        }
+        return ids
     }
 
-    /// The restaurants for some IDs, from the search or the pins, in display order.
+    /// The restaurants for some IDs, from King County's data or the pins.
     private func restaurants(_ ids: Set<Restaurant.ID>) -> [Restaurant] {
-        var seen = Set<Restaurant.ID>()
-        return (searchResults + pins.restaurants + search.restaurants).filter { ids.contains($0.id) && seen.insert($0.id).inserted }
+        ids.compactMap { store.restaurant($0) ?? pins.restaurant($0) }
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 
     private var selectedRestaurants: [Restaurant] {
@@ -135,20 +159,23 @@ struct ContentView: View {
         )
     }
 
-    private var subtitle: String {
-        if source == .pinned {
-            let count = pins.restaurants.count
-            if listResults.count < count {
-                return "\(listResults.count) of \(count) pinned match \u{201c}\(nameQuery)\u{201d}"
-            }
-            return "\(count) pinned restaurant\(count == 1 ? "" : "s")"
+    private func subtitle(_ results: [Restaurant]) -> String {
+        guard store.hasData else { return "" }
+        let count: String
+        switch source {
+        case .pinned:
+            let total = pins.restaurants.count
+            count = results.count < total
+                ? "\(results.count) of \(total) pinned match \u{201c}\(nameQuery)\u{201d}"
+                : "\(total) pinned restaurant\(total == 1 ? "" : "s")"
+        case .county:
+            count = "\(results.count) in King County"
+        case .area:
+            count = "\(results.count) on the map"
         }
-        guard search.hasSearched else { return "Search an area on the map, or a name, to begin" }
-        let shown = listResults.count
-        if let name = search.searchedName {
-            return "\(shown) shown of \(search.restaurants.count) named \u{201c}\(name)\u{201d}"
-        }
-        return "\(shown) shown of \(search.restaurants.count) in this area"
+        guard let updated = store.dataUpdated else { return count }
+        let age = updated.formatted(.relative(presentation: .named))
+        return "\(count) \u{00b7} King County data updated \(age)"
     }
 
     private func setPinned(_ ids: Set<Restaurant.ID>, _ pinned: Bool) {
@@ -196,47 +223,54 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private var firstLaunch: some View {
+        if let error = store.syncError, !store.isSyncing {
+            ContentUnavailableView {
+                Label("Couldn\u{2019}t Download King County Data", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Try Again") { Task { await store.sync(force: true) } }
+            }
+        } else {
+            VStack(spacing: 12) {
+                ProgressView()
+                Text("Downloading King County inspection data\u{2026}")
+                    .font(.headline)
+                Text("This happens once. Afterwards only changes are fetched.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ results: [Restaurant]) -> some View {
         switch viewMode {
         case .map:
+            let markers = mapResults(results)
             RestaurantMapView(
-                restaurants: mapResults,
+                restaurants: markers.shown,
                 pinnedIDs: pins.ids,
-                search: search,
                 selection: mapSelection,
-                showingPinned: source == .pinned,
                 cameraPosition: $cameraPosition,
                 visibleRegion: $visibleRegion,
-                searchArea: { bounds in
-                    source = .area
-                    Task { await search.search(in: bounds, lookbackYears: lookbackYears) }
-                }
+                note: markers.shown.count < markers.total
+                    ? "Showing \(markers.shown.count) of \(markers.total) \u{2014} zoom in to see all"
+                    : nil
             )
-        case .list where source == .pinned:
-            if pins.restaurants.isEmpty {
-                ContentUnavailableView(
-                    "No Pinned Restaurants",
-                    systemImage: "pin",
-                    description: Text("Select a restaurant and press \u{2318}D to pin it.")
-                )
-            } else if listResults.isEmpty {
-                ContentUnavailableView.search(text: nameQuery)
-            } else {
-                table(listResults)
-            }
+        case .list where source == .pinned && pins.restaurants.isEmpty:
+            ContentUnavailableView(
+                "No Pinned Restaurants",
+                systemImage: "pin",
+                description: Text("Select a restaurant and press \u{2318}D to pin it.")
+            )
         case .list:
-            if let errorMessage = search.errorMessage {
-                ContentUnavailableView("Search Problem", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
-            } else if !search.hasSearched {
-                ContentUnavailableView(
-                    "Nothing Searched Yet",
-                    systemImage: "map",
-                    description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d}")
-                )
-            } else if listResults.isEmpty {
+            if results.isEmpty {
                 ContentUnavailableView("No Matching Restaurants", systemImage: "fork.knife", description: Text(emptyDescription))
             } else {
-                table(listResults)
+                table(results)
             }
         }
     }
@@ -278,20 +312,23 @@ struct ContentView: View {
     }
 
     private var emptyDescription: String {
-        if let name = search.searchedName, search.restaurants.isEmpty {
-            return "No active King County business has \u{201c}\(name)\u{201d} in its name. It may be registered under another name, such as its owner's company."
+        if !nameQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+            return source == .county
+                ? "No King County business matching the filters has \u{201c}\(nameQuery)\u{201d} in its name. It may be registered under another name, such as its owner\u{2019}s company."
+                : "Nothing here matches \u{201c}\(nameQuery)\u{201d}. Choose All of King County in the sidebar to look everywhere."
         }
-        if !searchResults.isEmpty {
-            return "Nothing here matches \u{201c}\(nameQuery)\u{201d}. Press Return in the search field to look for it across King County."
-        }
-        return "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar to see more."
+        if source == .pinned { return "No pinned restaurant matches." }
+        return "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar, or move the map."
     }
 
     @ViewBuilder
-    private var googleNotice: some View {
-        let message = search.restaurants.isEmpty ? nil
-            : search.googleErrorMessage
-            ?? (hasGoogleKey ? nil : "Add a Google Places API key in Settings (⌘,) to see cuisine, rating and price.")
+    private var notice: some View {
+        let message: String? = {
+            guard store.hasData else { return nil }
+            if let error = store.syncError { return "Couldn\u{2019}t update King County data: \(error)" }
+            if let error = store.googleErrorMessage { return error }
+            return hasGoogleKey ? nil : "Add a Google Places API key in Settings (\u{2318},) to see cuisine, rating and price."
+        }()
         if let message {
             Label(message, systemImage: "info.circle")
                 .font(.caption)
@@ -336,6 +373,16 @@ struct ContentView: View {
         }
         ToolbarItem {
             Button {
+                Task { await store.sync(force: true) }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(store.isSyncing)
+            .help("Fetch the latest King County inspection data (\u{2318}R)")
+        }
+        ToolbarItem {
+            Button {
                 showInspector.toggle()
             } label: {
                 Label("Inspector", systemImage: "sidebar.right")
@@ -373,5 +420,6 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environment(RestaurantStore(lookbackYears: 2))
         .environment(PinnedStore())
 }

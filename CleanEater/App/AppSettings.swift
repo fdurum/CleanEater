@@ -11,9 +11,10 @@ enum SettingsKey {
     static let source = "source"
 }
 
-/// What the window shows, chosen in the sidebar. The toolbar chooses map or list.
+/// What the window shows, chosen in the sidebar: what's in the visible map area, all of
+/// King County, or the pins. The toolbar chooses map or list.
 enum RestaurantSource: String, CaseIterable, Identifiable {
-    case area, pinned
+    case area, county, pinned
 
     var id: Self { self }
 }

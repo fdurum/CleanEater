@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Restaurants the user has pinned. Saved between launches with their last known
-/// details, and refreshed from King County when the app opens.
+/// details, and kept current from King County's data.
 @MainActor
 @Observable
 final class PinnedStore {
@@ -43,33 +43,21 @@ final class PinnedStore {
         }
     }
 
-    /// Takes newer details (a fresher record, Google's answer) from the current search
-    /// for pinned restaurants that appear in it.
-    func update(from searchResults: [Restaurant]) {
-        let fresh = Dictionary(searchResults.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    func restaurant(_ id: Restaurant.ID) -> Restaurant? {
+        restaurants.first { $0.id == id }
+    }
+
+    /// Takes the current record (and any newer Google answer) for each pin from King
+    /// County's data. Pins no longer in it, such as closed businesses, keep their last details.
+    func update(using current: (Restaurant.ID) -> Restaurant?) {
         let updated = restaurants.map { pin -> Restaurant in
-            guard var newer = fresh[pin.id] else { return pin }
+            guard var newer = current(pin.id) else { return pin }
             newer.google = newer.google ?? pin.google
             return newer
         }
         if updated != restaurants {
             replace(with: updated)
         }
-    }
-
-    /// Re-fetches every pin's King County record in one batch. Offline, the saved
-    /// details stay.
-    func refresh(lookbackYears: Int) async {
-        guard !restaurants.isEmpty,
-              let fresh = try? await RestaurantSearch(lookbackYears: lookbackYears).restaurants(for: restaurants.map(\.listing))
-        else { return }
-        let byID = Dictionary(fresh.map { ($0.id, $0.inspections) }, uniquingKeysWith: { first, _ in first })
-        // Pins may have changed while the request was out; only update those still here.
-        replace(with: restaurants.map { pin in
-            var updated = pin
-            updated.inspections = byID[pin.id] ?? pin.inspections
-            return updated
-        })
     }
 
     /// Fills in Google details for pins that don't have them yet.

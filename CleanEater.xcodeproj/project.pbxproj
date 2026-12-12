@@ -10,17 +10,15 @@
 		F30DED1EBA42C0BC05F91D8C /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1556B77C81D1DC6972F09C5D /* AppSettings.swift */; };
 		3E883C443CE29E668AADBF18 /* CleanEaterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CEE6CD8086E947CED83E333 /* CleanEaterApp.swift */; };
 		EF484904A189703309AF7800 /* Coordinate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 076DBA34D07D8984E2025DA6 /* Coordinate.swift */; };
-		BAFF80FD3EED51E90A669D7C /* InspectionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D822DC5E81E1EADD91B4AD8C /* InspectionRow.swift */; };
 		B2676F8CBB8F58E59F11C35F /* InspectionSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D3C15A2C4191B106E3F7E3 /* InspectionSummary.swift */; };
 		668CB0699DEEF18BEC421180 /* Restaurant.swift in Sources */ = {isa = PBXBuildFile; fileRef = A63143B1C4A923C8905CDC9A /* Restaurant.swift */; };
 		18087BB2F36247E538ABC841 /* ExternalLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C06561C61165769928614A1 /* ExternalLinks.swift */; };
 		CADB29CD880449A8C2126B90 /* GooglePlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966E4D3FBC62B534944DD346 /* GooglePlaces.swift */; };
 		19C1F70F8CDF654AC95B0423 /* KingCountyBusinessMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2AAD68C3A8818E864F153E8 /* KingCountyBusinessMap.swift */; };
 		2E86B06343693735CB8F4758 /* KingCountyInspections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B55E8C00C6913A3CF8DA99F /* KingCountyInspections.swift */; };
-		79C962EEACA0DD51E45E65EB /* RestaurantSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 310B8E41BDE8620505FF5804 /* RestaurantSearch.swift */; };
 		DFFE5B2F09E89DC13EA57E9D /* PinnedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA693399482C28BDFEC226F2 /* PinnedStore.swift */; };
 		A93504B7BA219DBB60FCC778 /* RestaurantFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3075D94819597445368CE1 /* RestaurantFilters.swift */; };
-		FD8296F7D62664251837FE34 /* SearchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93D1EF8E51B81109B67C927B /* SearchModel.swift */; };
+		189D5A826456207AEA8EB8E0 /* RestaurantStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FB00170F0689459E35B4D8 /* RestaurantStore.swift */; };
 		77593201FDD40F7C40B6B030 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F5083678AC5D3A34238E4A1 /* ContentView.swift */; };
 		B57D85F0A5DB324F95AE2CFD /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C4CF1EB2F47AD59E438154 /* Format.swift */; };
 		67E724F26404A6E3BDAA697D /* RestaurantDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C53E5EDE9046AEBB14AA25C /* RestaurantDetailView.swift */; };
@@ -37,17 +35,15 @@
 		1556B77C81D1DC6972F09C5D /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		3CEE6CD8086E947CED83E333 /* CleanEaterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanEaterApp.swift; sourceTree = "<group>"; };
 		076DBA34D07D8984E2025DA6 /* Coordinate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Coordinate.swift; sourceTree = "<group>"; };
-		D822DC5E81E1EADD91B4AD8C /* InspectionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectionRow.swift; sourceTree = "<group>"; };
 		D8D3C15A2C4191B106E3F7E3 /* InspectionSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectionSummary.swift; sourceTree = "<group>"; };
 		A63143B1C4A923C8905CDC9A /* Restaurant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Restaurant.swift; sourceTree = "<group>"; };
 		1C06561C61165769928614A1 /* ExternalLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLinks.swift; sourceTree = "<group>"; };
 		966E4D3FBC62B534944DD346 /* GooglePlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlaces.swift; sourceTree = "<group>"; };
 		D2AAD68C3A8818E864F153E8 /* KingCountyBusinessMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KingCountyBusinessMap.swift; sourceTree = "<group>"; };
 		7B55E8C00C6913A3CF8DA99F /* KingCountyInspections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KingCountyInspections.swift; sourceTree = "<group>"; };
-		310B8E41BDE8620505FF5804 /* RestaurantSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantSearch.swift; sourceTree = "<group>"; };
 		AA693399482C28BDFEC226F2 /* PinnedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedStore.swift; sourceTree = "<group>"; };
 		8B3075D94819597445368CE1 /* RestaurantFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantFilters.swift; sourceTree = "<group>"; };
-		93D1EF8E51B81109B67C927B /* SearchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchModel.swift; sourceTree = "<group>"; };
+		B3FB00170F0689459E35B4D8 /* RestaurantStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantStore.swift; sourceTree = "<group>"; };
 		6F5083678AC5D3A34238E4A1 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		C8C4CF1EB2F47AD59E438154 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		7C53E5EDE9046AEBB14AA25C /* RestaurantDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantDetailView.swift; sourceTree = "<group>"; };
@@ -85,7 +81,6 @@
 			isa = PBXGroup;
 			children = (
 				076DBA34D07D8984E2025DA6 /* Coordinate.swift */,
-				D822DC5E81E1EADD91B4AD8C /* InspectionRow.swift */,
 				D8D3C15A2C4191B106E3F7E3 /* InspectionSummary.swift */,
 				A63143B1C4A923C8905CDC9A /* Restaurant.swift */,
 			);
@@ -99,7 +94,6 @@
 				966E4D3FBC62B534944DD346 /* GooglePlaces.swift */,
 				D2AAD68C3A8818E864F153E8 /* KingCountyBusinessMap.swift */,
 				7B55E8C00C6913A3CF8DA99F /* KingCountyInspections.swift */,
-				310B8E41BDE8620505FF5804 /* RestaurantSearch.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -109,7 +103,7 @@
 			children = (
 				AA693399482C28BDFEC226F2 /* PinnedStore.swift */,
 				8B3075D94819597445368CE1 /* RestaurantFilters.swift */,
-				93D1EF8E51B81109B67C927B /* SearchModel.swift */,
+				B3FB00170F0689459E35B4D8 /* RestaurantStore.swift */,
 			);
 			path = Stores;
 			sourceTree = "<group>";
@@ -230,17 +224,15 @@
 				F30DED1EBA42C0BC05F91D8C /* AppSettings.swift in Sources */,
 				3E883C443CE29E668AADBF18 /* CleanEaterApp.swift in Sources */,
 				EF484904A189703309AF7800 /* Coordinate.swift in Sources */,
-				BAFF80FD3EED51E90A669D7C /* InspectionRow.swift in Sources */,
 				B2676F8CBB8F58E59F11C35F /* InspectionSummary.swift in Sources */,
 				668CB0699DEEF18BEC421180 /* Restaurant.swift in Sources */,
 				18087BB2F36247E538ABC841 /* ExternalLinks.swift in Sources */,
 				CADB29CD880449A8C2126B90 /* GooglePlaces.swift in Sources */,
 				19C1F70F8CDF654AC95B0423 /* KingCountyBusinessMap.swift in Sources */,
 				2E86B06343693735CB8F4758 /* KingCountyInspections.swift in Sources */,
-				79C962EEACA0DD51E45E65EB /* RestaurantSearch.swift in Sources */,
 				DFFE5B2F09E89DC13EA57E9D /* PinnedStore.swift in Sources */,
 				A93504B7BA219DBB60FCC778 /* RestaurantFilters.swift in Sources */,
-				FD8296F7D62664251837FE34 /* SearchModel.swift in Sources */,
+				189D5A826456207AEA8EB8E0 /* RestaurantStore.swift in Sources */,
 				77593201FDD40F7C40B6B030 /* ContentView.swift in Sources */,
 				B57D85F0A5DB324F95AE2CFD /* Format.swift in Sources */,
 				67E724F26404A6E3BDAA697D /* RestaurantDetailView.swift in Sources */,

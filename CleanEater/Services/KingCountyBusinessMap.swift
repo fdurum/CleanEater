@@ -1,34 +1,29 @@
 import Foundation
 
-/// The ArcGIS layer behind King County's public inspection map. Unlike the inspection
-/// dataset it has coordinates, so a map area can be queried by bounding box.
+/// The ArcGIS layer behind King County's public inspection map: every food business, with
+/// its location (which the inspection dataset lacks) and risk category.
 struct KingCountyBusinessMap: Sendable {
     private static let endpoint = URL(string: "https://services.arcgis.com/Ej0PsM5Aw677QF1W/arcgis/rest/services/EPL_BusinessPoint/FeatureServer/0/query")!
 
     var session: URLSession = .shared
 
-    /// Active businesses inside `bounds`. `truncated` is true when the layer's
-    /// per-request cap (2,000) cut the list short.
-    func businesses(in bounds: GeoBounds) async throws -> (listings: [BusinessListing], truncated: Bool) {
-        try await query([
-            URLQueryItem(name: "geometry", value: "\(bounds.minLongitude),\(bounds.minLatitude),\(bounds.maxLongitude),\(bounds.maxLatitude)"),
-            URLQueryItem(name: "geometryType", value: "esriGeometryEnvelope"),
-            URLQueryItem(name: "inSR", value: "4326"),
-            URLQueryItem(name: "spatialRel", value: "esriSpatialRelIntersects"),
-            URLQueryItem(name: "where", value: "Business_Status = 'Active'"),
-        ])
+    /// Every active business in King County. The layer returns at most 2,000 per
+    /// request, so this pages through them in order.
+    func allActiveBusinesses() async throws -> [BusinessListing] {
+        var all: [BusinessListing] = []
+        while true {
+            let page = try await query([
+                URLQueryItem(name: "where", value: "Business_Status = 'Active'"),
+                URLQueryItem(name: "orderByFields", value: "OBJECTID"),
+                URLQueryItem(name: "resultOffset", value: String(all.count)),
+                URLQueryItem(name: "resultRecordCount", value: String(Self.pageSize)),
+            ])
+            all += page.listings
+            if !page.truncated || page.listings.isEmpty { return all }
+        }
     }
 
-    /// Active businesses anywhere in King County whose name contains every word of
-    /// `name`, so "petoskey's" finds "PETOSKEYS" and "el gaucho" finds "EL GAUCHO SEATTLE LLC".
-    func businesses(named name: String) async throws -> (listings: [BusinessListing], truncated: Bool) {
-        let words = Self.searchWords(in: name)
-        guard !words.isEmpty else { return ([], false) }
-        let conditions = words.map { "UPPER(Business_Name) LIKE '%\($0)%'" }
-        return try await query([
-            URLQueryItem(name: "where", value: (["Business_Status = 'Active'"] + conditions).joined(separator: " AND ")),
-        ])
-    }
+    private static let pageSize = 2000
 
     /// Active businesses at a street address, whatever their suite: "4106 STONE WAY N".
     func businesses(atStreet street: String) async throws -> [BusinessListing] {

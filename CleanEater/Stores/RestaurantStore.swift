@@ -1,0 +1,166 @@
+import Foundation
+import Observation
+
+/// Every active King County food business with its inspection record, from a local copy
+/// of King County's data that's kept in sync, plus Google's details where looked up.
+/// Shared by every window.
+@MainActor
+@Observable
+final class RestaurantStore {
+    /// Every business, in no particular order.
+    private(set) var restaurants: [Restaurant] = []
+    /// Bumped whenever `restaurants` changes, for cheap change tracking.
+    private(set) var revision = 0
+    /// When King County last changed its inspection data, as of the last check.
+    private(set) var dataUpdated: Date?
+    /// Reading the saved copy at launch.
+    private(set) var isLoading = true
+    private(set) var isSyncing = false
+    private(set) var syncError: String?
+    /// Why Google details aren't showing, when Google rejected the key.
+    private(set) var googleErrorMessage: String?
+
+    var hasData: Bool { !restaurants.isEmpty }
+
+    @ObservationIgnored private var snapshot: Snapshot?
+    @ObservationIgnored private var lookbackYears: Int
+    @ObservationIgnored private var googleDetails: [Restaurant.ID: GoogleDetails] = [:]
+    @ObservationIgnored private var indexByID: [Restaurant.ID: Int] = [:]
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private let fileURL: URL?
+
+    /// Check King County for new data this often.
+    private static let checkInterval: TimeInterval = 6 * 60 * 60
+    /// Download everything again at least this often, since the business list (new
+    /// openings, closures) changes independently of the inspection data.
+    private static let fullDownloadInterval: TimeInterval = 24 * 60 * 60
+
+    init(lookbackYears: Int) {
+        self.lookbackYears = lookbackYears
+        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("CleanEater", isDirectory: true)
+        if let directory {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        fileURL = directory?.appendingPathComponent("king-county.json")
+    }
+
+    func restaurant(_ id: Restaurant.ID) -> Restaurant? {
+        indexByID[id].map { restaurants[$0] }
+    }
+
+    /// Reads the saved copy, then syncs if it's stale. Safe to call from every window.
+    func start() async {
+        guard !started else { return }
+        started = true
+        if let fileURL {
+            snapshot = await Task.detached(priority: .userInitiated) {
+                try? JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: fileURL))
+            }.value
+        }
+        isLoading = false
+        rebuild()
+        await syncIfStale()
+    }
+
+    func setLookbackYears(_ years: Int) {
+        guard years != lookbackYears else { return }
+        lookbackYears = years
+        rebuild()
+    }
+
+    func syncIfStale() async {
+        let checked = snapshot?.checked ?? .distantPast
+        if Date().timeIntervalSince(checked) > Self.checkInterval {
+            await sync()
+        }
+    }
+
+    /// Downloads King County's data again, unless it hasn't changed since the last
+    /// download and that was recent. `force` always downloads.
+    func sync(force: Bool = false) async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        let inspections = KingCountyInspections()
+        do {
+            let changed = try? await inspections.lastChanged()
+            if !force, var current = snapshot, let changed, let known = current.dataUpdated, changed <= known,
+               Date().timeIntervalSince(current.downloaded) < Self.fullDownloadInterval {
+                current.checked = Date()
+                snapshot = current
+                save(current)
+                syncError = nil
+                return
+            }
+            async let listings = KingCountyBusinessMap().allActiveBusinesses()
+            async let visits = inspections.allVisits()
+            let now = Date()
+            let fresh = Snapshot(
+                downloaded: now,
+                checked: now,
+                dataUpdated: changed,
+                listings: try await listings,
+                visits: try await visits
+            )
+            snapshot = fresh
+            rebuild()
+            save(fresh)
+            syncError = nil
+        } catch {
+            syncError = "Couldn\u{2019}t update King County\u{2019}s data \u{2014} \(error.localizedDescription)"
+        }
+    }
+
+    /// Fills in Google details for these restaurants, skipping ones already looked up.
+    func loadGoogleDetails(for ids: Set<Restaurant.ID>, apiKey: String) async {
+        guard !apiKey.isEmpty else { return }
+        let targets = ids.compactMap { restaurant($0) }.filter(\.needsGoogleLookup)
+        guard !targets.isEmpty else { return }
+
+        let error = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey) { id, details in
+            googleDetails[id] = details
+            if let index = indexByID[id] {
+                restaurants[index].google = details
+                revision += 1
+            }
+        }
+        googleErrorMessage = error.map { "Google details unavailable \u{2014} \($0.localizedDescription)" }
+    }
+
+    private func rebuild() {
+        guard let snapshot else { return }
+        let windowStart = Calendar(identifier: .gregorian).date(byAdding: .year, value: -lookbackYears, to: Date()) ?? Date()
+        restaurants = snapshot.listings.map { listing in
+            Restaurant(
+                listing: listing,
+                inspections: InspectionSummary(visits: snapshot.visits[listing.id] ?? [], windowStart: windowStart),
+                google: googleDetails[listing.id]
+            )
+        }
+        indexByID = Dictionary(restaurants.indices.map { (restaurants[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+        dataUpdated = snapshot.dataUpdated ?? snapshot.downloaded
+        revision += 1
+    }
+
+    private func save(_ snapshot: Snapshot) {
+        guard let fileURL else { return }
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(snapshot) else { return }
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    /// The saved copy of King County's data.
+    private struct Snapshot: Codable, Sendable {
+        /// When everything was last downloaded.
+        var downloaded: Date
+        /// When King County was last asked whether anything had changed.
+        var checked: Date
+        /// When King County last changed its inspection data.
+        var dataUpdated: Date?
+        var listings: [BusinessListing]
+        var visits: [String: [InspectionVisit]]
+    }
+}

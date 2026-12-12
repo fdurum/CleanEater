@@ -22,3 +22,10 @@ struct GeoBounds: Hashable, Sendable {
     let maxLatitude: Double
     let maxLongitude: Double
 }
+
+extension GeoBounds {
+    func contains(_ coordinate: Coordinate) -> Bool {
+        (minLatitude...maxLatitude).contains(coordinate.latitude)
+            && (minLongitude...maxLongitude).contains(coordinate.longitude)
+    }
+}

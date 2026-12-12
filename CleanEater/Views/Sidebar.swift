@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What to show (the searched area or the pinned restaurants), then the filters.
+/// What to show (the map area, the whole county, or the pins), then the filters.
 struct Sidebar: View {
     @Binding var source: RestaurantSource
     @Bindable var filters: RestaurantFilters
@@ -10,8 +10,10 @@ struct Sidebar: View {
     var body: some View {
         List(selection: sourceSelection) {
             Section {
-                Label("This Area", systemImage: "map")
+                Label("On the Map", systemImage: "map")
                     .tag(RestaurantSource.area)
+                Label("All of King County", systemImage: "building.2")
+                    .tag(RestaurantSource.county)
                 Label("Pinned", systemImage: "pin")
                     .badge(pins.restaurants.count)
                     .tag(RestaurantSource.pinned)
