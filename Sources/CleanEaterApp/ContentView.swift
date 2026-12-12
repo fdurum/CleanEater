@@ -7,9 +7,13 @@ struct ContentView: View {
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.searchRadiusMiles) private var searchRadiusMiles = SettingsDefault.searchRadiusMiles
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
-    @AppStorage(SettingsKey.allowExcellentRating) private var allowExcellentRating = SettingsDefault.allowExcellentRating
 
     @State private var showInspector = false
+    @State private var viewMode: ResultsViewMode = .list
+
+    private var visibleResults: [CleanRestaurantResult] {
+        showAllResults ? viewModel.results : viewModel.results.filter(\.summary.isClean)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -62,22 +66,46 @@ struct ContentView: View {
 
     private var detail: some View {
         VStack(spacing: 0) {
-            searchBar
-            Divider()
-            resultsList
+            Group {
+                switch viewMode {
+                case .list:
+                    searchBar
+                    Divider()
+                    resultsList
+                case .map:
+                    // No text query here — Map mode browses whatever area you pan to
+                    // via RestaurantMapView's own "Search This Area" button.
+                    RestaurantMapView(viewModel: viewModel, results: visibleResults, lookbackYears: lookbackYears)
+                }
+            }
         }
         .navigationTitle("CleanEater")
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                Toggle("Allow Excellent Rating", isOn: $allowExcellentRating)
-                    .toggleStyle(.checkbox)
-                    .disabled(showAllResults)
-                    .help("When on, also shows restaurants that had a violation but King County's own inspection result never came back unsatisfactory, and were never closed.")
+                Picker("View", selection: $viewMode) {
+                    ForEach(ResultsViewMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
             ToolbarItem(placement: .automatic) {
                 Toggle("Show All Results", isOn: $showAllResults)
                     .toggleStyle(.checkbox)
-                    .help("When off, only restaurants meeting the clean (or excellent) bar are shown.")
+                    .help("When off, only restaurants meeting the clean bar are shown.")
+            }
+        }
+    }
+
+    private enum ResultsViewMode: String, CaseIterable, Identifiable {
+        case list, map
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .list: return "List"
+            case .map: return "Map"
             }
         }
     }
@@ -121,7 +149,6 @@ struct ContentView: View {
                 description: Text(emptyStateDescription)
             )
         } else {
-            let visibleResults = viewModel.results.filter(isVisible)
             Table(visibleResults, selection: $viewModel.selection) {
                 TableColumn("Name") { result in
                     Text(result.place.name)
@@ -137,7 +164,8 @@ struct ContentView: View {
                     Text("\(result.summary.inspectionCount)")
                 }
                 TableColumn("Report") { result in
-                    if let reportURL = KingCountyLink.inspectionReportURL(forRestaurantNamed: result.place.name) {
+                    if let businessID = result.summary.businessID,
+                       let reportURL = KingCountyLink.inspectionReportURL(businessID: businessID) {
                         Link("View", destination: reportURL)
                     }
                 }
@@ -146,22 +174,12 @@ struct ContentView: View {
         }
     }
 
-    private func isVisible(_ result: CleanRestaurantResult) -> Bool {
-        if showAllResults { return true }
-        if result.summary.isClean { return true }
-        if allowExcellentRating { return result.summary.isExcellent }
-        return false
-    }
-
     private var emptyStateDescription: String {
         if showAllResults {
             return "No restaurants found for that search."
         }
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        if allowExcellentRating {
-            return "CleanEater shows places with zero violations, or an excellent rating from King County (no unsatisfactory inspection result, never closed), in the last \(yearsPhrase)."
-        }
-        return "CleanEater shows only places with zero King County health-code violations in the last \(yearsPhrase), unless you turn on “Allow Excellent Rating” or “Show All Results.”"
+        return "CleanEater shows only places with zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase), unless you turn on \u{201c}Show All Results.\u{201d}"
     }
 
     private func runSearch() {

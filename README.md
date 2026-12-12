@@ -21,13 +21,13 @@ County's public Socrata API for its Food Establishment Inspection Data
    into a single summary: inspection count, violation count, most recent
    inspection date, whether it was ever closed.
 7. A restaurant is "clean" if it has at least one inspection in the window,
-   zero cited violations, and was never closed.
-8. Optionally (toggle "Allow Excellent Rating" in the toolbar), a restaurant
-   also qualifies as "excellent" if it wasn't perfectly clean but King
-   County's own `inspection_result` never came back unsatisfactory for any
-   inspection in the window, and it was never closed. This is King County's
-   call, not a number this app invented — `violation_points` is still shown
-   as an informational stat, but it isn't what decides excellence.
+   zero cited violations, was never closed, and its most recent inspection
+   carried King County's "Excellent" grade.
+
+There's also a **Map** view (toggle in the toolbar) as an alternative to
+typing a cuisine/name: it shows every result as a pin with a clean/not-clean
+badge underneath, and a "Search This Area" button re-runs the search over
+whatever region you've panned/zoomed to.
 
 ## Project layout
 
@@ -71,40 +71,33 @@ anything looks off in Xcode's own project settings UI.
 
 ## Known limitations / next steps
 
-- **Field names unverified against the live API.** This was written in an
-  environment with no network access to `data.kingcounty.gov`, so the
-  Socrata column names in `FoodEstablishmentInspection.CodingKeys` (`name`,
-  `program_identifier`, `inspection_date`, etc.) are best-effort, not
-  confirmed. Before relying on this, fetch
-  `https://data.kingcounty.gov/resource/r878-4sxa.json?$limit=5` yourself and
-  diff the keys against `CodingKeys` — fix up any mismatches there. Also
-  double check whether King County publishes a newer dataset id than
-  `r878-4sxa` by the time you read this.
+- **MapKit names don't always match King County's on-file name.** King
+  County prefixes chain locations with an internal store code (e.g. `"#807
+  TUTTA BELLA"`), which MapKit never surfaces, and more generally a
+  business's DBA name can drift from what's on file. `RestaurantMatcher`
+  strips a leading numeric store code before scoring name similarity, but
+  bigger name divergences (rebrands, a MapKit listing using a different DBA
+  entirely) can still cause a miss, since the initial Socrata query
+  (`KingCountyInspectionService.buildURL`) is a name substring search — if
+  it returns zero rows, `RestaurantMatcher` never gets a chance to run. A
+  more robust fix would query by address/zip instead of (or in addition to)
+  name, since King County's own `business_id` is stable per location
+  regardless of name text.
 - **No location-permission entitlement yet.** The app currently only
   resolves "where" via geocoding a typed string (no permission needed). A
   "use my current location" button would need `CLLocationManager`, which in
   turn needs `NSLocationWhenInUseUsageDescription` — add that as an
   `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription` build setting (or a real
   Info.plist) on the target once you build that feature.
-- **The per-restaurant King County link is unverified.** `KingCountyLink`
-  (in `CleanEaterKit`) builds a link to King County's public dataset page
-  filtered by restaurant name via Socrata's `?column=value` convention. The
-  base URL is solid (it's from the original research this app was built
-  from); the filter behavior on that specific page has not been confirmed
-  live, since this was written without network access to
-  `data.kingcounty.gov`. Click one of the "View" links in the app and check
-  it actually lands on/filters to the right restaurant — if it doesn't,
-  `KingCountyLink.swift` is the only place that needs to change.
-- **The "excellent rating" classification matches by keyword, not exact
-  value.** `FoodEstablishmentInspection.indicatesUnsatisfactoryResult` checks
-  whether `inspection_result` contains words like "unsatisfactory," "fail,"
-  "closure," or "suspend." `inspection_result` is a real column — King
-  County's own call on each inspection — but the exact strings it actually
-  contains (is it "Unsatisfactory"? "Fail"? "Needs Reinspection"? something
-  else entirely?) could not be checked against the live API in the
-  environment this was written in. If you can see the real distinct values
-  in that column, replace the keyword list in `FoodEstablishmentInspection`
-  with an exact match against them.
+- **The per-restaurant King County link.** `KingCountyLink` (in
+  `CleanEaterKit`) builds a deep link into King County's public ArcGIS
+  Experience Builder inspection map, filtered and zoomed to one business by
+  its `business_id`. This was reverse-engineered from a real share link
+  copied off King County's site, so the URL form itself is confirmed — but
+  since it's a client-side JS app (everything after `#` is a URL fragment,
+  never sent to a server), click one of the "View" links and confirm it
+  still filters correctly if King County ever changes that app's ID or
+  internal data-source wiring.
 - **No App Sandbox / entitlements file.** Fine for local development and
   running unsigned/self-signed. If you turn on App Sandbox for Mac App Store
   distribution or notarization, you'll need to add an entitlements file
@@ -124,3 +117,11 @@ anything looks off in Xcode's own project settings UI.
   new inspection yet. There's no false-*positive* case handled by name
   alone — the street-number check exists specifically to prevent chains from
   cross-matching each other.
+- **Map/browse mode is bounded by Apple's POI index and per-request result
+  caps.** `browseRestaurants` shows what `MKLocalPointsOfInterestRequest`
+  returns for the visible region, which won't include every business King
+  County has ever inspected (only what Apple Maps indexes), and a single
+  request is capped at some number of results — a dense downtown area may
+  need the region tiled into sub-requests and merged, which isn't
+  implemented yet. `RestaurantMapView.approximateRadiusMiles` is also a
+  rough estimate from the visible region's lat/lon span, not an exact fit.

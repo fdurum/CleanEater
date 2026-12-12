@@ -11,29 +11,34 @@ public enum InspectionAggregator {
         let inWindow = rows.filter { $0.inspectionDate >= cutoff }
 
         // The dataset repeats a row per violation, so one inspection "event" is
-        // identified by its date + type rather than by row count.
-        let inspectionEvents = Set(inWindow.map { InspectionEventKey(date: $0.inspectionDate, type: $0.inspectionType ?? "") })
+        // identified by King County's own per-visit serial number rather than by row
+        // count. Fall back to date + type if a row is ever missing that field.
+        let inspectionEvents = Set(inWindow.map { row -> InspectionEventKey in
+            if let serial = row.inspectionSerialNumber, !serial.isEmpty {
+                return .serial(serial)
+            }
+            return .dateAndType(date: row.inspectionDate, type: row.inspectionType ?? "")
+        })
 
-        let violationRows = inWindow.filter { $0.isViolationRow }
-        let violationCount = violationRows.count
-        let totalViolationPoints = violationRows.reduce(0) { $0 + ($1.violationPoints ?? 0) }
+        let violationCount = inWindow.filter { $0.isViolationRow }.count
         let mostRecentRow = inWindow.max { $0.inspectionDate < $1.inspectionDate }
         let wasEverClosed = inWindow.contains { $0.inspectionClosedBusiness }
-        let hadUnsatisfactoryResult = inWindow.contains { $0.indicatesUnsatisfactoryResult }
+        // Business ID doesn't depend on the lookback window, so pull it from any row
+        // that has one rather than just the ones that fall inside `cutoff`.
+        let businessID = rows.lazy.compactMap(\.businessID).first
 
         return RestaurantComplianceSummary(
             inspectionCount: inspectionEvents.count,
             violationCount: violationCount,
-            totalViolationPoints: totalViolationPoints,
             mostRecentInspectionDate: mostRecentRow?.inspectionDate,
-            mostRecentInspectionResult: mostRecentRow?.inspectionResult,
-            hadUnsatisfactoryResult: hadUnsatisfactoryResult,
-            wasEverClosed: wasEverClosed
+            wasEverClosed: wasEverClosed,
+            businessID: businessID,
+            lastGrade: mostRecentRow?.grade
         )
     }
 
-    private struct InspectionEventKey: Hashable {
-        let date: Date
-        let type: String
+    private enum InspectionEventKey: Hashable {
+        case serial(String)
+        case dateAndType(date: Date, type: String)
     }
 }

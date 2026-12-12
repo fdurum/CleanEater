@@ -29,9 +29,8 @@ struct RestaurantDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     detailRow(label: "Inspections", value: "\(result.summary.inspectionCount) since this app's lookback window began")
                     detailRow(label: "Violations", value: "\(result.summary.violationCount)")
-                    detailRow(label: "Violation points", value: "\(result.summary.totalViolationPoints)")
-                    if let mostRecentResult = result.summary.mostRecentInspectionResult {
-                        detailRow(label: "Most recent inspection result", value: mostRecentResult)
+                    if let lastGrade = result.summary.lastGrade {
+                        detailRow(label: "Most recent grade", value: lastGrade)
                     }
                     if let mostRecent = result.summary.mostRecentInspectionDate {
                         detailRow(label: "Most recent inspection", value: Self.dateFormatter.string(from: mostRecent))
@@ -41,7 +40,8 @@ struct RestaurantDetailView: View {
                     }
                 }
 
-                if let reportURL = KingCountyLink.inspectionReportURL(forRestaurantNamed: result.place.name) {
+                if let businessID = result.summary.businessID,
+                   let reportURL = KingCountyLink.inspectionReportURL(businessID: businessID) {
                     Link(destination: reportURL) {
                         Label("View King County Inspection Report", systemImage: "arrow.up.forward.square")
                     }

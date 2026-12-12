@@ -4,44 +4,41 @@ import Foundation
 public struct RestaurantComplianceSummary: Hashable, Sendable {
     public let inspectionCount: Int
     public let violationCount: Int
-    public let totalViolationPoints: Int
     public let mostRecentInspectionDate: Date?
-    public let mostRecentInspectionResult: String?
-    public let hadUnsatisfactoryResult: Bool
     public let wasEverClosed: Bool
+    /// King County's stable identifier for this business location (see
+    /// `FoodEstablishmentInspection.businessID`), carried through so the UI can link
+    /// out to King County's own inspection report without depending on name text.
+    public let businessID: String?
+    /// The `grade` (e.g. `"Excellent"`) recorded on the most recent inspection in the
+    /// window — King County's own letter/word grade, distinct from `inspectionResult`.
+    public let lastGrade: String?
 
     public init(
         inspectionCount: Int,
         violationCount: Int,
-        totalViolationPoints: Int,
         mostRecentInspectionDate: Date?,
-        mostRecentInspectionResult: String?,
-        hadUnsatisfactoryResult: Bool,
-        wasEverClosed: Bool
+        wasEverClosed: Bool,
+        businessID: String? = nil,
+        lastGrade: String? = nil
     ) {
         self.inspectionCount = inspectionCount
         self.violationCount = violationCount
-        self.totalViolationPoints = totalViolationPoints
         self.mostRecentInspectionDate = mostRecentInspectionDate
-        self.mostRecentInspectionResult = mostRecentInspectionResult
-        self.hadUnsatisfactoryResult = hadUnsatisfactoryResult
         self.wasEverClosed = wasEverClosed
+        self.businessID = businessID
+        self.lastGrade = lastGrade
     }
 
     /// "Zero violations" as defined for CleanEater: at least one inspection occurred
-    /// in the window, none of them had a cited violation, and the business was never
-    /// closed by the health department during that window.
+    /// in the window, none of them had a cited violation, the business was never
+    /// closed by the health department during that window, and its most recent
+    /// inspection carried King County's "Excellent" grade.
     public var isClean: Bool {
-        inspectionCount > 0 && violationCount == 0 && !wasEverClosed
-    }
-
-    /// A looser bar than `isClean`, but still King County's own call rather than a
-    /// number this app made up: a restaurant can have cited violations and still
-    /// qualify, as long as none of its inspections in the window came back with an
-    /// unsatisfactory `inspection_result`, and it was never closed. Every `isClean`
-    /// restaurant automatically satisfies this too.
-    public var isExcellent: Bool {
-        inspectionCount > 0 && !wasEverClosed && !hadUnsatisfactoryResult
+        inspectionCount > 0
+            && violationCount == 0
+            && !wasEverClosed
+            && (lastGrade?.caseInsensitiveCompare("Excellent") == .orderedSame)
     }
 }
 

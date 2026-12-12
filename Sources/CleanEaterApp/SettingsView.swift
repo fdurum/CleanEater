@@ -14,10 +14,6 @@ struct SettingsView: View {
                 Text("Search radius: \(searchRadiusMiles, specifier: "%.1f") mi")
             }
             Toggle("Show all results by default", isOn: $showAllResults)
-
-            Text("\u{201c}Excellent\u{201d} (the toolbar toggle) means King County's own inspection_result never came back unsatisfactory, even if a minor violation was cited \u{2014} that's their call, not a number set here.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 340)

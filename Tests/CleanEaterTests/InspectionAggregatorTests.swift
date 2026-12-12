@@ -8,11 +8,38 @@ final class InspectionAggregatorTests: XCTestCase {
         let now = Date()
         let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
         let rows = [
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine"),
+            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine", grade: "Excellent"),
         ]
         let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
         XCTAssertEqual(summary.inspectionCount, 1)
         XCTAssertEqual(summary.violationCount, 0)
+        XCTAssertTrue(summary.isClean)
+    }
+
+    /// Zero violations alone isn't enough — the most recent inspection also has to
+    /// carry King County's "Excellent" grade.
+    func testZeroViolationsButNonExcellentLastGradeIsNotClean() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine", grade: "Good"),
+        ]
+        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
+        XCTAssertEqual(summary.violationCount, 0)
+        XCTAssertFalse(summary.isClean)
+    }
+
+    /// The grade that counts is the one from the most recent visit, not an older one.
+    func testUsesGradeFromMostRecentInspectionOnly() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let sixMonthsAgo = calendar.date(byAdding: .month, value: -6, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", inspectionDate: sixMonthsAgo, inspectionType: "Routine", grade: "Good"),
+            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine", grade: "Excellent"),
+        ]
+        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
+        XCTAssertEqual(summary.lastGrade, "Excellent")
         XCTAssertTrue(summary.isClean)
     }
 
@@ -42,6 +69,33 @@ final class InspectionAggregatorTests: XCTestCase {
         XCTAssertFalse(summary.isClean, "No inspections in the window means we can't vouch for it")
     }
 
+    /// Two visits sharing the same date and type (e.g. a routine inspection redone
+    /// the same day) would collapse into one event under the old date+type key, but
+    /// King County's `inspection_serial_num` disambiguates them correctly.
+    func testDistinctSerialNumbersOnSameDateAndTypeCountAsTwoInspections() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine", inspectionSerialNumber: "SERIAL-1"),
+            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine", inspectionSerialNumber: "SERIAL-2"),
+        ]
+        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
+        XCTAssertEqual(summary.inspectionCount, 2)
+    }
+
+    /// `businessID` doesn't depend on the lookback window, so it should come through
+    /// even from a row that falls outside `cutoff`.
+    func testBusinessIDIsCarriedThroughFromAnyRow() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let threeYearsAgo = calendar.date(byAdding: .year, value: -3, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", inspectionDate: threeYearsAgo, businessID: "PFE-PR-3147569"),
+        ]
+        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
+        XCTAssertEqual(summary.businessID, "PFE-PR-3147569")
+    }
+
     func testClosureWithinWindowIsNeverClean() {
         let now = Date()
         let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
@@ -53,47 +107,4 @@ final class InspectionAggregatorTests: XCTestCase {
         XCTAssertFalse(summary.isClean)
     }
 
-    func testTotalViolationPointsSumsAcrossViolationRowsOnly() {
-        let now = Date()
-        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
-        let rows = [
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, violationDescription: "Minor", violationPoints: 3),
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, violationDescription: "Minor", violationPoints: 4),
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionType: "Routine"), // no violation, no points
-        ]
-        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
-        XCTAssertEqual(summary.totalViolationPoints, 7)
-    }
-
-    func testExcellentAllowsAMinorViolationWhenResultStaysSatisfactory() {
-        let now = Date()
-        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
-        let rows = [
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionResult: "Satisfactory", violationDescription: "Minor", violationPoints: 5),
-        ]
-        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
-        XCTAssertFalse(summary.isClean)
-        XCTAssertTrue(summary.isExcellent, "A cited violation doesn't disqualify excellence if King County's own result wasn't unsatisfactory")
-    }
-
-    func testExcellentRejectsAnUnsatisfactoryResultEvenWithoutClosure() {
-        let now = Date()
-        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
-        let rows = [
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionResult: "Unsatisfactory - Reinspection Required", violationDescription: "Critical", violationPoints: 20),
-        ]
-        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
-        XCTAssertTrue(summary.hadUnsatisfactoryResult)
-        XCTAssertFalse(summary.isExcellent)
-    }
-
-    func testExcellentStillRequiresNeverClosed() {
-        let now = Date()
-        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
-        let rows = [
-            FoodEstablishmentInspection(name: "A", inspectionDate: now, inspectionResult: "Satisfactory", inspectionClosedBusiness: true, violationDescription: "Minor", violationPoints: 1),
-        ]
-        let summary = InspectionAggregator.summarize(rows: rows, since: cutoff)
-        XCTAssertFalse(summary.isExcellent)
-    }
 }
