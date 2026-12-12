@@ -75,7 +75,7 @@ struct RestaurantMapView: View {
 
                     if search.wasTruncated, !showingPinned {
                         Divider().frame(height: 14)
-                        Text("Too many to show all — zoom in")
+                        Text(search.searchedName == nil ? "Too many to show all — zoom in" : "Too many matches — try a longer name")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

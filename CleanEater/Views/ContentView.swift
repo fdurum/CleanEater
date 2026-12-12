@@ -11,6 +11,8 @@ struct ContentView: View {
     @AppStorage(SettingsKey.source) private var source: RestaurantSource = .area
 
     @State private var viewMode: ViewMode = .map
+    /// The toolbar search field: narrows what's shown as you type; Return searches all of King County.
+    @State private var nameQuery = ""
     @State private var selection: Set<Restaurant.ID> = []
     @State private var showInspector = false
     @State private var sortOrder: [KeyPathComparator<Restaurant>] = []
@@ -31,6 +33,8 @@ struct ContentView: View {
                 }
                 .toolbar { toolbar }
         }
+        .searchable(text: $nameQuery, placement: .toolbar, prompt: "Restaurant Name")
+        .onSubmit(of: .search) { searchKingCounty() }
         .navigationTitle("CleanEater")
         .navigationSubtitle(subtitle)
         .onChange(of: selection) { _, newValue in
@@ -64,16 +68,42 @@ struct ContentView: View {
         search.restaurants.filter { pins.isPinned($0.id) || filters.passes($0) }
     }
 
-    /// The list: the searched area's results, or every pin.
+    /// The list: the search's results, or every pin, narrowed by the search field.
     private var listResults: [Restaurant] {
-        source == .pinned ? pins.restaurants : searchResults
+        (source == .pinned ? pins.restaurants : searchResults).filter(matchesName)
     }
 
-    /// The map: the search plus every pin wherever it is, or only pins.
+    /// The map: the search plus every pin wherever it is, or only pins, narrowed by the search field.
     private var mapResults: [Restaurant] {
-        if source == .pinned { return pins.restaurants }
+        if source == .pinned { return pins.restaurants.filter(matchesName) }
         let shown = Set(searchResults.map(\.id))
-        return searchResults + pins.restaurants.filter { !shown.contains($0.id) }
+        return (searchResults + pins.restaurants.filter { !shown.contains($0.id) }).filter(matchesName)
+    }
+
+    /// Whether a restaurant's Google or King County name contains every word typed in
+    /// the search field, ignoring case and punctuation.
+    private func matchesName(_ restaurant: Restaurant) -> Bool {
+        let words = KingCountyBusinessMap.searchWords(in: nameQuery)
+        guard !words.isEmpty else { return true }
+        let names = [restaurant.displayName, restaurant.name, restaurant.google?.name]
+            .compactMap { $0 }
+            .flatMap(KingCountyBusinessMap.searchWords(in:))
+            .joined(separator: " ")
+        return words.allSatisfy(names.contains)
+    }
+
+    /// Return in the search field: every King County business with that name, wherever it is.
+    private func searchKingCounty() {
+        let name = nameQuery.trimmingCharacters(in: .whitespaces)
+        // A single letter would match most of the county.
+        guard KingCountyBusinessMap.searchWords(in: name).contains(where: { $0.count >= 2 }) else { return }
+        source = .area
+        selection = []
+        Task {
+            await search.search(named: name, lookbackYears: lookbackYears)
+            let found = searchResults.isEmpty ? search.restaurants : searchResults
+            fitMap(to: found.map(\.coordinate))
+        }
     }
 
     /// Google is asked about everything passing the King County filters. Rating and price
@@ -109,8 +139,11 @@ struct ContentView: View {
             let count = pins.restaurants.count
             return "\(count) pinned restaurant\(count == 1 ? "" : "s")"
         }
-        guard search.hasSearched else { return "Search an area on the map to begin" }
-        let shown = searchResults.count
+        guard search.hasSearched else { return "Search an area on the map, or a name, to begin" }
+        let shown = listResults.count
+        if let name = search.searchedName {
+            return "\(shown) shown of \(search.restaurants.count) named \u{201c}\(name)\u{201d}"
+        }
         return "\(shown) shown of \(search.restaurants.count) in this area"
     }
 
@@ -130,7 +163,10 @@ struct ContentView: View {
 
     /// Zooms the map to fit every pin.
     private func fitMapToPins() {
-        let coordinates = pins.restaurants.map(\.coordinate)
+        fitMap(to: pins.restaurants.map(\.coordinate))
+    }
+
+    private func fitMap(to coordinates: [Coordinate]) {
         guard let minLat = coordinates.map(\.latitude).min(), let maxLat = coordinates.map(\.latitude).max(),
               let minLon = coordinates.map(\.longitude).min(), let maxLon = coordinates.map(\.longitude).max()
         else { return }
@@ -179,8 +215,10 @@ struct ContentView: View {
                     systemImage: "pin",
                     description: Text("Select a restaurant and press \u{2318}D to pin it.")
                 )
+            } else if listResults.isEmpty {
+                ContentUnavailableView.search(text: nameQuery)
             } else {
-                table(pins.restaurants)
+                table(listResults)
             }
         case .list:
             if let errorMessage = search.errorMessage {
@@ -191,10 +229,10 @@ struct ContentView: View {
                     systemImage: "map",
                     description: Text("Switch to Map, move to the area you want, and click \u{201c}Search This Area.\u{201d}")
                 )
-            } else if searchResults.isEmpty {
+            } else if listResults.isEmpty {
                 ContentUnavailableView("No Matching Restaurants", systemImage: "fork.knife", description: Text(emptyDescription))
             } else {
-                table(searchResults)
+                table(listResults)
             }
         }
     }
@@ -236,7 +274,13 @@ struct ContentView: View {
     }
 
     private var emptyDescription: String {
-        "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar to see more."
+        if let name = search.searchedName, search.restaurants.isEmpty {
+            return "No active King County business has \u{201c}\(name)\u{201d} in its name. It may be registered under another name, such as its owner's company."
+        }
+        if !searchResults.isEmpty {
+            return "Nothing here matches \u{201c}\(nameQuery)\u{201d}. Press Return in the search field to look for it across King County."
+        }
+        return "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar to see more."
     }
 
     @ViewBuilder

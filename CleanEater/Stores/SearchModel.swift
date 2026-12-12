@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The current map search and its results.
+/// The current search, of a map area or of King County by name, and its results.
 @MainActor
 @Observable
 final class SearchModel {
@@ -13,14 +13,25 @@ final class SearchModel {
     private(set) var wasTruncated = false
     /// Why Google details aren't showing, when Google rejected the key.
     private(set) var googleErrorMessage: String?
+    /// The name searched for, when the results are from a name search rather than an area.
+    private(set) var searchedName: String?
 
     func search(in bounds: GeoBounds, lookbackYears: Int) async {
+        await run(name: nil) { try await RestaurantSearch(lookbackYears: lookbackYears).restaurants(in: bounds) }
+    }
+
+    func search(named name: String, lookbackYears: Int) async {
+        await run(name: name) { try await RestaurantSearch(lookbackYears: lookbackYears).restaurants(named: name) }
+    }
+
+    private func run(name: String?, _ search: () async throws -> (restaurants: [Restaurant], truncated: Bool)) async {
         isSearching = true
         errorMessage = nil
         defer { isSearching = false }
 
         do {
-            let found = try await RestaurantSearch(lookbackYears: lookbackYears).restaurants(in: bounds)
+            let found = try await search()
+            searchedName = name
             restaurants = found.restaurants
             wasTruncated = found.truncated
         } catch {

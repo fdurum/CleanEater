@@ -12,6 +12,11 @@ struct RestaurantSearch: Sendable {
         return (try await restaurants(for: listings), truncated)
     }
 
+    func restaurants(named name: String) async throws -> (restaurants: [Restaurant], truncated: Bool) {
+        let (listings, truncated) = try await businessMap.businesses(named: name)
+        return (try await restaurants(for: listings), truncated)
+    }
+
     /// Current records for specific businesses, e.g. to refresh pinned ones.
     func restaurants(for listings: [BusinessListing]) async throws -> [Restaurant] {
         guard !listings.isEmpty else { return [] }

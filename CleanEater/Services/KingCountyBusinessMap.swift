@@ -10,15 +10,38 @@ struct KingCountyBusinessMap: Sendable {
     /// Active businesses inside `bounds`. `truncated` is true when the layer's
     /// per-request cap (2,000) cut the list short.
     func businesses(in bounds: GeoBounds) async throws -> (listings: [BusinessListing], truncated: Bool) {
-        var components = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "f", value: "json"),
+        try await query([
             URLQueryItem(name: "geometry", value: "\(bounds.minLongitude),\(bounds.minLatitude),\(bounds.maxLongitude),\(bounds.maxLatitude)"),
             URLQueryItem(name: "geometryType", value: "esriGeometryEnvelope"),
             URLQueryItem(name: "inSR", value: "4326"),
-            URLQueryItem(name: "outSR", value: "4326"),
             URLQueryItem(name: "spatialRel", value: "esriSpatialRelIntersects"),
             URLQueryItem(name: "where", value: "Business_Status = 'Active'"),
+        ])
+    }
+
+    /// Active businesses anywhere in King County whose name contains every word of
+    /// `name`, so "petoskey's" finds "PETOSKEYS" and "el gaucho" finds "EL GAUCHO SEATTLE LLC".
+    func businesses(named name: String) async throws -> (listings: [BusinessListing], truncated: Bool) {
+        let words = Self.searchWords(in: name)
+        guard !words.isEmpty else { return ([], false) }
+        let conditions = words.map { "UPPER(Business_Name) LIKE '%\($0)%'" }
+        return try await query([
+            URLQueryItem(name: "where", value: (["Business_Status = 'Active'"] + conditions).joined(separator: " AND ")),
+        ])
+    }
+
+    /// Upper-cased letters and digits only, which also keeps quotes and wildcards out of the query.
+    static func searchWords(in text: String) -> [String] {
+        text.uppercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    private func query(_ items: [URLQueryItem]) async throws -> (listings: [BusinessListing], truncated: Bool) {
+        var components = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false)!
+        components.queryItems = items + [
+            URLQueryItem(name: "f", value: "json"),
+            URLQueryItem(name: "outSR", value: "4326"),
             URLQueryItem(name: "outFields", value: "Business_Record_ID,Business_Name,Business_Address,Business_City,Business_Establishment_Descr"),
             URLQueryItem(name: "returnGeometry", value: "true"),
         ]
