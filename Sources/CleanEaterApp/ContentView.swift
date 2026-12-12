@@ -76,17 +76,21 @@ struct ContentView: View {
         minimumRating > 0 ? "Rating: \(minimumRating.formatted(.number.precision(.fractionLength(1))))+" : "Rating: Any"
     }
 
-    /// What the Map and List show: the search results that pass the filters, plus every
-    /// pinned restaurant, which ignores the filters and outlives the search.
-    private var displayedResults: [CleanRestaurantResult] {
-        var shown = viewModel.results.filter { pinnedStore.isPinned($0.id) || passesFilters($0) }
-        let shownIDs = Set(shown.map(\.id))
-        shown += pinnedStore.pinned.filter { !shownIDs.contains($0.id) }
-        return shown
+    /// The search results that pass the filters. Pinned restaurants within the search
+    /// ignore the filters.
+    private var searchedResults: [CleanRestaurantResult] {
+        viewModel.results.filter { pinnedStore.isPinned($0.id) || passesFilters($0) }
     }
 
+    /// What the Map shows: the search results plus every pinned restaurant, wherever it is.
+    private var displayedResults: [CleanRestaurantResult] {
+        let shownIDs = Set(searchedResults.map(\.id))
+        return searchedResults + pinnedStore.pinned.filter { !shownIDs.contains($0.id) }
+    }
+
+    /// The List shows only the search; the Pinned view shows every pin.
     private var tableResults: [CleanRestaurantResult] {
-        viewMode == .pinned ? pinnedStore.pinned : displayedResults
+        viewMode == .pinned ? pinnedStore.pinned : searchedResults
     }
 
     private var selectedResult: CleanRestaurantResult? {
