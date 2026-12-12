@@ -3,7 +3,8 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var search = SearchModel()
-    @State private var pins = PinnedStore()
+    /// Shared by every window, so a pin made in one shows in all of them.
+    @Environment(PinnedStore.self) private var pins
     @State private var filters = RestaurantFilters()
 
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
@@ -137,6 +138,9 @@ struct ContentView: View {
     private var subtitle: String {
         if source == .pinned {
             let count = pins.restaurants.count
+            if listResults.count < count {
+                return "\(listResults.count) of \(count) pinned match \u{201c}\(nameQuery)\u{201d}"
+            }
             return "\(count) pinned restaurant\(count == 1 ? "" : "s")"
         }
         guard search.hasSearched else { return "Search an area on the map, or a name, to begin" }
@@ -369,4 +373,5 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environment(PinnedStore())
 }
