@@ -21,41 +21,30 @@ struct KingCountyInspections: Sendable {
         }
     }
 
-    /// Each business's earliest inspection on record, at any date.
-    func firstInspectionDates(for businessIDs: [String]) async throws -> [String: Date] {
-        let rows: [FirstInspection] = try await fetchInChunks(businessIDs) { list in
+    /// Each business's full record of inspection dates, at any date, with how many
+    /// violations each one found.
+    func history(for businessIDs: [String]) async throws -> [String: InspectionHistory] {
+        let rows: [Visit] = try await fetchInChunks(businessIDs) { list in
             [
-                URLQueryItem(name: "$select", value: "business_id, min(inspection_date) as first_inspection"),
+                URLQueryItem(name: "$select", value: "business_id, inspection_date, count(violation_type) as violations, count(violation_description) as descriptions"),
                 URLQueryItem(name: "$where", value: "business_id in (\(list))"),
-                URLQueryItem(name: "$group", value: "business_id"),
+                URLQueryItem(name: "$group", value: "business_id, inspection_date"),
                 URLQueryItem(name: "$limit", value: "50000"),
             ]
         }
-        return Dictionary(rows.map { ($0.business_id, $0.first_inspection) }, uniquingKeysWith: min)
-    }
-
-    /// Each business's most recent inspection with a violation, at any date. Businesses
-    /// with no violation on record are missing from the result.
-    func lastViolationDates(for businessIDs: [String]) async throws -> [String: Date] {
-        let rows: [LastViolation] = try await fetchInChunks(businessIDs) { list in
-            [
-                URLQueryItem(name: "$select", value: "business_id, max(inspection_date) as last_violation"),
-                URLQueryItem(name: "$where", value: "(violation_type IS NOT NULL OR violation_description IS NOT NULL) AND business_id in (\(list))"),
-                URLQueryItem(name: "$group", value: "business_id"),
-                URLQueryItem(name: "$limit", value: "50000"),
-            ]
+        return Dictionary(grouping: rows, by: \.business_id).mapValues { visits in
+            InspectionHistory(visits: visits.map {
+                (date: $0.inspection_date, violations: max(Int($0.violations) ?? 0, Int($0.descriptions) ?? 0))
+            })
         }
-        return Dictionary(rows.map { ($0.business_id, $0.last_violation) }, uniquingKeysWith: max)
     }
 
-    private struct LastViolation: Decodable {
+    /// One inspection date; Socrata returns the counts as strings.
+    private struct Visit: Decodable {
         let business_id: String
-        let last_violation: Date
-    }
-
-    private struct FirstInspection: Decodable {
-        let business_id: String
-        let first_inspection: Date
+        let inspection_date: Date
+        let violations: String
+        let descriptions: String
     }
 
     private func fetchInChunks<Row: Decodable & Sendable>(

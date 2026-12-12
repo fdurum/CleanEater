@@ -5,7 +5,7 @@ import Foundation
 ///
 ///     Cantinetta — Italian · $$$ · 4.3★ (596)
 ///     3650 Wallingford Ave N, Seattle
-///     Clean for 2 years, 1 month — no violations since November 2024
+///     Clean for 1 year, 5 months — every inspection since June 2025
 ///     Google Review: https://maps.google.com/?cid=11791213424388461949
 ///     Inspection report: https://experience.arcgis.com/…
 /// What the Share menu and Copy hand over: a rich version for Mail, Notes and other
@@ -96,7 +96,7 @@ enum ShareText {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    /// "Clean for 2 years, 1 month — no violations since November 2024", or the violations.
+    /// "Clean for 1 year, 5 months — every inspection since June 2025", or the violations.
     fileprivate static func record(_ inspections: InspectionSummary, lookbackYears: Int) -> String {
         let period = lookbackYears == 1 ? "the past year" : "the past \(lookbackYears) years"
         let count = inspections.inspectionCount

@@ -14,6 +14,9 @@ struct InspectionSummary: Hashable, Codable, Sendable {
     let firstInspectionOnRecord: Date?
     /// The most recent inspection with a violation, at any date; nil if none on record.
     let lastViolationOnRecord: Date?
+    /// The oldest inspection in the current run of zero-violation inspections: the first
+    /// one after the last violation, or the first on record if there was never one.
+    let cleanRunStart: Date?
     /// Already being inspected before the window began, so the record covers all of
     /// it rather than just since the business opened.
     let historyCoversWindow: Bool
@@ -27,18 +30,17 @@ struct InspectionSummary: Hashable, Codable, Sendable {
             && mostRecentGrade?.caseInsensitiveCompare("Excellent") == .orderedSame
     }
 
-    /// How long a clean business has gone without a violation: since its last violation,
-    /// or, with none on record, since its first inspection on record. Nil if not clean.
+    /// Where a clean business's run of zero-violation inspections starts. Nil if not clean.
     var cleanSince: Date? {
-        guard isClean else { return nil }
-        return lastViolationOnRecord ?? firstInspectionOnRecord
+        isClean ? cleanRunStart : nil
     }
 
     /// For a business not yet looked up.
-    static let empty = InspectionSummary(rows: [], windowStart: .distantPast, firstInspectionOnRecord: nil, lastViolationOnRecord: nil)
+    static let empty = InspectionSummary(rows: [], windowStart: .distantPast, history: nil)
 
     /// - Parameter rows: This business's rows; any outside the window are ignored.
-    init(rows: [InspectionRow], windowStart: Date, firstInspectionOnRecord: Date?, lastViolationOnRecord: Date?) {
+    /// - Parameter history: Every inspection on record, for the first inspection and the clean run.
+    init(rows: [InspectionRow], windowStart: Date, history: InspectionHistory?) {
         let inWindow = rows.filter { $0.inspectionDate >= windowStart }
         // Group rows into visits by King County's visit ID, falling back to date + type.
         let visits = Set(inWindow.map { row in
@@ -52,8 +54,25 @@ struct InspectionSummary: Hashable, Codable, Sendable {
         mostRecentInspectionDate = mostRecent?.inspectionDate
         mostRecentGrade = mostRecent?.grade
         wasClosed = inWindow.contains(where: \.closedBusiness)
-        self.firstInspectionOnRecord = firstInspectionOnRecord
-        self.lastViolationOnRecord = lastViolationOnRecord
-        historyCoversWindow = firstInspectionOnRecord.map { $0 <= windowStart } ?? false
+        firstInspectionOnRecord = history?.firstInspection
+        lastViolationOnRecord = history?.lastViolation
+        cleanRunStart = history?.cleanRunStart
+        historyCoversWindow = history?.firstInspection.map { $0 <= windowStart } ?? false
+    }
+}
+
+/// A business's inspection dates at any date, with how many violations each found.
+struct InspectionHistory: Sendable {
+    let firstInspection: Date?
+    let lastViolation: Date?
+    let cleanRunStart: Date?
+
+    init(visits: [(date: Date, violations: Int)]) {
+        let dates = visits.map(\.date)
+        firstInspection = dates.min()
+        lastViolation = visits.filter { $0.violations > 0 }.map(\.date).max()
+        cleanRunStart = lastViolation.map { last in
+            visits.filter { $0.date > last }.map(\.date).min()
+        } ?? firstInspection
     }
 }

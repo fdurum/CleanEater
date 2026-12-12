@@ -62,10 +62,10 @@ enum Format {
         return formatter.string(from: date)
     }
 
-    /// "Clean for 2 years, 1 month — no violations since November 2024"
+    /// "Clean for 1 year, 5 months — every inspection since June 2025"
     static func cleanStreak(_ inspections: InspectionSummary) -> String? {
         guard let since = inspections.cleanSince else { return nil }
-        let qualifier = inspections.lastViolationOnRecord == nil ? "no violations on record since" : "no violations since"
+        let qualifier = inspections.lastViolationOnRecord == nil ? "every inspection on record since" : "every inspection since"
         return "Clean for \(duration(since: since)) \u{2014} \(qualifier) \(monthAndYear(since))"
     }
 

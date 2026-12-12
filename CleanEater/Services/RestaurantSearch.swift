@@ -19,11 +19,9 @@ struct RestaurantSearch: Sendable {
         let ids = listings.map(\.id)
 
         async let rowsRequest = inspections.rows(for: ids, since: windowStart)
-        async let firstDatesRequest = inspections.firstInspectionDates(for: ids)
-        async let lastViolationsRequest = inspections.lastViolationDates(for: ids)
+        async let historyRequest = inspections.history(for: ids)
         let rowsByBusiness = Dictionary(grouping: try await rowsRequest) { $0.businessID ?? "" }
-        let firstDates = try await firstDatesRequest
-        let lastViolations = try await lastViolationsRequest
+        let histories = try await historyRequest
 
         return listings.map { listing in
             Restaurant(
@@ -31,8 +29,7 @@ struct RestaurantSearch: Sendable {
                 inspections: InspectionSummary(
                     rows: rowsByBusiness[listing.id] ?? [],
                     windowStart: windowStart,
-                    firstInspectionOnRecord: firstDates[listing.id],
-                    lastViolationOnRecord: lastViolations[listing.id]
+                    history: histories[listing.id]
                 )
             )
         }
