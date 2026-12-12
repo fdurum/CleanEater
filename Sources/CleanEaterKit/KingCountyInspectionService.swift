@@ -12,12 +12,9 @@ public protocol KingCountyInspectionServiceProtocol: Sendable {
     /// multiple locations of a chain.
     func fetchInspections(matchingName name: String, since cutoff: Date, limit: Int) async throws -> [FoodEstablishmentInspection]
 
-    /// Fetches inspection rows for every business King County has on file in any of
-    /// `zipCodes`, inspected on or after `cutoff`. Unlike `matchingName`, this covers
-    /// every business in the area directly from King County's own data — no place
-    /// search or name matching involved — but rows for many different businesses come
-    /// back mixed together and still need grouping (see `InspectionAggregator`).
-    func fetchInspections(zipCodes: [String], since cutoff: Date, limit: Int) async throws -> [FoodEstablishmentInspection]
+    /// Fetches inspection rows for the given King County `business_id`s, inspected on
+    /// or after `cutoff`, mixed together.
+    func fetchInspections(businessIDs: [String], since cutoff: Date) async throws -> [FoodEstablishmentInspection]
 }
 
 /// Client for King County's Socrata "Food Establishment Inspection Data" API
@@ -46,15 +43,27 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
         return try await fetch(url)
     }
 
-    public func fetchInspections(zipCodes: [String], since cutoff: Date, limit: Int = 5000) async throws -> [FoodEstablishmentInspection] {
-        let trimmedZipCodes = zipCodes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !trimmedZipCodes.isEmpty else {
-            throw KingCountyInspectionServiceError.invalidQuery
+    public func fetchInspections(businessIDs: [String], since cutoff: Date) async throws -> [FoodEstablishmentInspection] {
+        let ids = Array(Set(businessIDs.filter { !$0.isEmpty }))
+        guard !ids.isEmpty else { return [] }
+
+        // Chunked so each request's URL stays a sane length; chunks run in parallel.
+        let chunkSize = 250
+        let urls = try stride(from: 0, to: ids.count, by: chunkSize).map { start in
+            let chunk = ids[start..<min(start + chunkSize, ids.count)]
+            let list = chunk.map { "'\(Self.soqlEscaped($0))'" }.joined(separator: ",")
+            return try Self.buildURL(baseURL: baseURL, whereClause: "business_id in (\(list))", since: cutoff, limit: 50000)
         }
-        let zipList = trimmedZipCodes.map { "'\(Self.soqlEscaped($0))'" }.joined(separator: ",")
-        let whereClause = "zip_code in (\(zipList))"
-        let url = try Self.buildURL(baseURL: baseURL, whereClause: whereClause, since: cutoff, limit: limit)
-        return try await fetch(url)
+        return try await withThrowingTaskGroup(of: [FoodEstablishmentInspection].self) { group in
+            for url in urls {
+                group.addTask { try await self.fetch(url) }
+            }
+            var rows: [FoodEstablishmentInspection] = []
+            for try await chunkRows in group {
+                rows.append(contentsOf: chunkRows)
+            }
+            return rows
+        }
     }
 
     private func fetch(_ url: URL) async throws -> [FoodEstablishmentInspection] {
@@ -137,5 +146,99 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
             }
         }
         throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unrecognized Socrata date format: \(string)")
+    }
+}
+
+public struct GeoBounds: Sendable {
+    public let minLatitude: Double
+    public let minLongitude: Double
+    public let maxLatitude: Double
+    public let maxLongitude: Double
+
+    public init(minLatitude: Double, minLongitude: Double, maxLatitude: Double, maxLongitude: Double) {
+        self.minLatitude = minLatitude
+        self.minLongitude = minLongitude
+        self.maxLatitude = maxLatitude
+        self.maxLongitude = maxLongitude
+    }
+}
+
+public struct KingCountyBusinessPoint: Sendable {
+    public let businessID: String
+    public let name: String
+    public let address: String?
+    public let city: String?
+    public let coordinate: Coordinate
+}
+
+/// King County's own geocoded point for every food business — the ArcGIS feature layer
+/// behind its public inspection map. Unlike the Socrata dataset, this has coordinates,
+/// so a map region can be queried directly by bounding box.
+public final class KingCountyBusinessMapService: @unchecked Sendable {
+    private static let queryURL = URL(string: "https://services.arcgis.com/Ej0PsM5Aw677QF1W/arcgis/rest/services/EPL_BusinessPoint/FeatureServer/0/query")!
+
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    /// - Returns: Active businesses inside `bounds`, and whether the layer's per-request
+    ///   cap (2000) cut the list short.
+    public func fetchBusinesses(in bounds: GeoBounds) async throws -> (businesses: [KingCountyBusinessPoint], truncated: Bool) {
+        var components = URLComponents(url: Self.queryURL, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "f", value: "json"),
+            URLQueryItem(name: "geometry", value: "\(bounds.minLongitude),\(bounds.minLatitude),\(bounds.maxLongitude),\(bounds.maxLatitude)"),
+            URLQueryItem(name: "geometryType", value: "esriGeometryEnvelope"),
+            URLQueryItem(name: "inSR", value: "4326"),
+            URLQueryItem(name: "outSR", value: "4326"),
+            URLQueryItem(name: "spatialRel", value: "esriSpatialRelIntersects"),
+            URLQueryItem(name: "where", value: "Business_Status = 'Active'"),
+            URLQueryItem(name: "outFields", value: "Business_Record_ID,Business_Name,Business_Address,Business_City"),
+            URLQueryItem(name: "returnGeometry", value: "true"),
+        ]
+        let (data, response) = try await session.data(from: components.url!)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard (200..<300).contains(statusCode) else {
+            throw KingCountyInspectionServiceError.badResponse(statusCode: statusCode)
+        }
+
+        let decoded = try JSONDecoder().decode(QueryResponse.self, from: data)
+        let businesses = decoded.features.compactMap { feature -> KingCountyBusinessPoint? in
+            guard let id = feature.attributes.Business_Record_ID,
+                  let name = feature.attributes.Business_Name,
+                  let geometry = feature.geometry else { return nil }
+            return KingCountyBusinessPoint(
+                businessID: id,
+                name: name,
+                address: feature.attributes.Business_Address,
+                city: feature.attributes.Business_City,
+                coordinate: Coordinate(latitude: geometry.y, longitude: geometry.x)
+            )
+        }
+        return (businesses, decoded.exceededTransferLimit ?? false)
+    }
+
+    private struct QueryResponse: Decodable {
+        let features: [Feature]
+        let exceededTransferLimit: Bool?
+
+        struct Feature: Decodable {
+            let attributes: Attributes
+            let geometry: Geometry?
+        }
+
+        struct Attributes: Decodable {
+            let Business_Record_ID: String?
+            let Business_Name: String?
+            let Business_Address: String?
+            let Business_City: String?
+        }
+
+        struct Geometry: Decodable {
+            let x: Double
+            let y: Double
+        }
     }
 }

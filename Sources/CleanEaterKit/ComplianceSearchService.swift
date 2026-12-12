@@ -4,34 +4,22 @@ import Foundation
 /// inspection data, and return every candidate together with its compliance summary
 /// (the UI decides whether to show only clean ones or explain why each one qualifies).
 public final class ComplianceSearchService {
-    /// How many businesses `browseCleanRestaurants` will actually geocode and return.
-    /// A dense zip code can easily have several hundred food establishments on file,
-    /// and geocoding is one network round-trip per business — unbounded, that's both
-    /// slow and likely to get rate-limited. Clean restaurants (sorted first) are the
-    /// ones most worth spending that budget on.
-    public static let maxBrowseResults = 40
-
-    /// How many addresses `browseCleanRestaurants` geocodes at once. Apple's geocoder
-    /// queues requests to the same host regardless, but keeping explicit concurrency
-    /// modest avoids firing dozens of requests in the same instant.
-    private static let geocodingConcurrency = 5
-
     private let placeSearch: PlaceSearching
     private let inspectionService: KingCountyInspectionServiceProtocol
-    private let geocoder: AddressGeocoding
+    private let businessMap: KingCountyBusinessMapService
     private let lookbackYears: Int
     private let now: @Sendable () -> Date
 
     public init(
         placeSearch: PlaceSearching,
         inspectionService: KingCountyInspectionServiceProtocol,
-        geocoder: AddressGeocoding,
+        businessMap: KingCountyBusinessMapService = KingCountyBusinessMapService(),
         lookbackYears: Int = 2,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.placeSearch = placeSearch
         self.inspectionService = inspectionService
-        self.geocoder = geocoder
+        self.businessMap = businessMap
         self.lookbackYears = lookbackYears
         self.now = now
     }
@@ -57,74 +45,37 @@ public final class ComplianceSearchService {
         return results
     }
 
-    /// Everything King County has on file in `zipCodes`, with no MapKit search and no
-    /// name/address matching — King County's own data is already the source of truth
-    /// for which businesses exist, so this queries it directly and geocodes just the
-    /// handful of results that make the cut.
-    ///
-    /// - Returns: `results` (clean first, most recently inspected first, capped at
-    ///   `maxBrowseResults`) and `totalMatched`, the number of businesses found before
-    ///   that cap — so the UI can say "showing 40 of 212" rather than imply that's everything.
-    public func browseCleanRestaurants(zipCodes: [String]) async throws -> BrowseResult {
+    /// Every active business King County has on file inside `bounds`, located by King
+    /// County's own geocoded points (no MapKit, no geocoding), with inspection history
+    /// pulled in bulk by `business_id` — two round-trips regardless of result count.
+    public func browseCleanRestaurants(in bounds: GeoBounds) async throws -> BrowseResult {
         let cutoff = cutoffDate()
-        let rows = try await inspectionService.fetchInspections(zipCodes: zipCodes, since: cutoff, limit: 5000)
-        let grouped = InspectionAggregator.groupedByBusiness(rows: rows, since: cutoff)
-            .sorted(by: Self.browseOrdering)
+        let (businesses, truncated) = try await businessMap.fetchBusinesses(in: bounds)
+        let rows = try await inspectionService.fetchInspections(businessIDs: businesses.map(\.businessID), since: cutoff)
+        let rowsByBusiness = Dictionary(grouping: rows) { $0.businessID ?? "" }
 
-        let capped = Array(grouped.prefix(Self.maxBrowseResults))
-        let results = await geocodedResults(for: capped)
-        return BrowseResult(results: results, totalMatched: grouped.count)
-    }
-
-    private func geocodedResults(for groups: [GroupedInspection]) async -> [CleanRestaurantResult] {
-        var results: [CleanRestaurantResult] = []
-        results.reserveCapacity(groups.count)
-        let geocoder = self.geocoder
-
-        var remaining = groups[...]
-        while !remaining.isEmpty {
-            let batch = remaining.prefix(Self.geocodingConcurrency)
-            remaining = remaining.dropFirst(batch.count)
-
-            let batchResults = await withTaskGroup(of: CleanRestaurantResult?.self) { group in
-                for candidate in batch {
-                    group.addTask { await Self.geocodedResult(for: candidate, geocoder: geocoder) }
-                }
-                var collected: [CleanRestaurantResult] = []
-                for await result in group {
-                    if let result { collected.append(result) }
-                }
-                return collected
-            }
-            results.append(contentsOf: batchResults)
+        let results = businesses.map { business -> CleanRestaurantResult in
+            let summary = InspectionAggregator.summarize(rows: rowsByBusiness[business.businessID] ?? [], since: cutoff)
+            let place = PlaceCandidate(
+                id: business.businessID,
+                name: business.name,
+                streetAddress: business.address,
+                city: business.city,
+                coordinate: business.coordinate
+            )
+            return CleanRestaurantResult(
+                place: place,
+                summary: RestaurantComplianceSummary(
+                    inspectionCount: summary.inspectionCount,
+                    violationCount: summary.violationCount,
+                    mostRecentInspectionDate: summary.mostRecentInspectionDate,
+                    wasEverClosed: summary.wasEverClosed,
+                    businessID: business.businessID,
+                    lastGrade: summary.lastGrade
+                )
+            )
         }
-        return results
-    }
-
-    private static func geocodedResult(for group: GroupedInspection, geocoder: AddressGeocoding) async -> CleanRestaurantResult? {
-        guard let address = group.address else { return nil }
-        let fullAddress = [address, group.city, "WA"].compactMap { $0 }.joined(separator: ", ")
-        guard let coordinate = try? await geocoder.coordinate(for: fullAddress) else { return nil }
-
-        let place = PlaceCandidate(
-            id: group.summary.businessID ?? "\(group.name)|\(address)",
-            name: group.name,
-            streetAddress: address,
-            city: group.city,
-            coordinate: coordinate
-        )
-        return CleanRestaurantResult(place: place, summary: group.summary)
-    }
-
-    /// Clean restaurants first, then most recently inspected first — favors showing
-    /// businesses King County is actively keeping tabs on within the geocoding cap.
-    private static func browseOrdering(_ lhs: GroupedInspection, _ rhs: GroupedInspection) -> Bool {
-        if lhs.summary.isClean != rhs.summary.isClean {
-            return lhs.summary.isClean && !rhs.summary.isClean
-        }
-        let lhsDate = lhs.summary.mostRecentInspectionDate ?? .distantPast
-        let rhsDate = rhs.summary.mostRecentInspectionDate ?? .distantPast
-        return lhsDate > rhsDate
+        return BrowseResult(results: results, truncated: truncated)
     }
 
     private func cutoffDate() -> Date {
@@ -134,5 +85,7 @@ public final class ComplianceSearchService {
 
 public struct BrowseResult: Sendable {
     public let results: [CleanRestaurantResult]
-    public let totalMatched: Int
+    /// True when King County's map layer hit its per-request cap, so some businesses
+    /// in the area aren't included.
+    public let truncated: Bool
 }

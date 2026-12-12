@@ -3,10 +3,9 @@ import SwiftUI
 
 /// Browse mode: shows every result as a pin with a clean/not-clean badge underneath,
 /// and lets the user re-run the search over whatever area they've panned/zoomed to.
-/// "Search This Area" samples the visible region's center and corners, reverse-geocodes
-/// each to a zip code, and queries King County directly for those zip codes
-/// (`ComplianceSearchService.browseCleanRestaurants`) — no MapKit place search or name
-/// matching involved, independent of the cuisine/name search the Table view uses.
+/// "Search This Area" queries King County's own business map layer for the visible
+/// bounding box (`ComplianceSearchService.browseCleanRestaurants`) — independent of
+/// the cuisine/name search the Table view uses.
 struct RestaurantMapView: View {
     @ObservedObject var viewModel: SearchViewModel
     let results: [CleanRestaurantResult]
@@ -59,9 +58,9 @@ struct RestaurantMapView: View {
                 banner {
                     HStack(spacing: 8) {
                         searchThisAreaButton
-                        if let totalMatchCount = viewModel.browseTotalMatchCount, totalMatchCount > results.count {
+                        if viewModel.browseWasTruncated {
                             Divider().frame(height: 14)
-                            Text("Showing \(results.count) of \(totalMatchCount) found")
+                            Text("Too many to show all — zoom in")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -82,9 +81,9 @@ struct RestaurantMapView: View {
     private var searchThisAreaButton: some View {
         Button {
             guard let visibleRegion else { return }
-            let samplePoints = visibleRegion.samplePoints
+            let bounds = visibleRegion.bounds
             Task {
-                await viewModel.browse(sampleCoordinates: samplePoints, lookbackYears: lookbackYears)
+                await viewModel.browse(bounds: bounds, lookbackYears: lookbackYears)
             }
         } label: {
             if viewModel.isSearching {
@@ -121,22 +120,12 @@ private extension Coordinate {
 }
 
 private extension MKCoordinateRegion {
-    /// The center plus the four corners of the visible region — reverse-geocoded to
-    /// find which zip code(s) are actually on screen, since King County's data has no
-    /// coordinates of its own to filter by. Sampling a handful of points rather than
-    /// doing a real polygon test against zip boundaries is an approximation: a zip
-    /// code that only clips a corner of the view without touching a sample point can
-    /// get missed.
-    var samplePoints: [Coordinate] {
-        let halfLat = span.latitudeDelta / 2
-        let halfLon = span.longitudeDelta / 2
-        let offsets: [(Double, Double)] = [
-            (0, 0),
-            (halfLat, halfLon), (halfLat, -halfLon),
-            (-halfLat, halfLon), (-halfLat, -halfLon),
-        ]
-        return offsets.map { latOffset, lonOffset in
-            Coordinate(latitude: center.latitude + latOffset, longitude: center.longitude + lonOffset)
-        }
+    var bounds: GeoBounds {
+        GeoBounds(
+            minLatitude: center.latitude - span.latitudeDelta / 2,
+            minLongitude: center.longitude - span.longitudeDelta / 2,
+            maxLatitude: center.latitude + span.latitudeDelta / 2,
+            maxLongitude: center.longitude + span.longitudeDelta / 2
+        )
     }
 }

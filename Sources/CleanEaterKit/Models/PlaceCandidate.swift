@@ -29,11 +29,3 @@ public struct PlaceCandidate: Identifiable, Hashable, Sendable {
 public protocol PlaceSearching: Sendable {
     func search(query: String, near center: Coordinate, radiusMeters: Double) async throws -> [PlaceCandidate]
 }
-
-/// Turns a King County street address into a coordinate, so a business found via a
-/// King County query (which has no coordinates of its own) can still get a map pin.
-/// `CleanEaterMapKit`'s `GeocodingService` implements this with `CLGeocoder`; tests
-/// can supply a fake.
-public protocol AddressGeocoding: Sendable {
-    func coordinate(for address: String) async throws -> Coordinate
-}

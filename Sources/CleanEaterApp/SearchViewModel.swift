@@ -8,9 +8,9 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var isSearching = false
     @Published var errorMessage: String?
     @Published var selection: CleanRestaurantResult.ID?
-    /// Set after a `browse`: how many businesses King County actually had on file in
-    /// the sampled zip codes, before capping/geocoding trimmed it down to `results`.
-    @Published private(set) var browseTotalMatchCount: Int?
+    /// Set after a `browse` when King County's map layer capped the results, so the
+    /// area had more businesses than are shown.
+    @Published private(set) var browseWasTruncated = false
 
     private let geocoder = GeocodingService()
     private let placeSearch = MapKitPlaceSearchProvider()
@@ -34,7 +34,7 @@ final class SearchViewModel: ObservableObject {
             let center = try await resolveCenter()
             let service = makeComplianceSearchService(lookbackYears: lookbackYears)
             let radiusMeters = radiusMiles * 1609.34
-            browseTotalMatchCount = nil
+            browseWasTruncated = false
             results = try await service.searchCleanRestaurants(query: cuisineQuery, near: center, radiusMeters: radiusMeters)
                 .sorted(by: Self.resultOrdering)
             selection = nil
@@ -44,48 +44,30 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
-    /// Every food establishment King County has on file in whatever zip codes
-    /// `sampleCoordinates` (typically a map region's center + corners) fall in —
-    /// independent of any typed query, for "browse this map region" rather than
-    /// searching for a cuisine. Queries King County directly rather than going
-    /// through MapKit, so results aren't limited by Apple's point-of-interest index.
-    func browse(sampleCoordinates: [Coordinate], lookbackYears: Int) async {
+    /// Every active food business King County has on file inside `bounds` — for
+    /// "browse this map region" rather than searching for a cuisine.
+    func browse(bounds: GeoBounds, lookbackYears: Int) async {
         isSearching = true
         errorMessage = nil
         defer { isSearching = false }
 
         do {
-            let zipCodes = await resolveZipCodes(for: sampleCoordinates)
-            guard !zipCodes.isEmpty else {
-                throw SearchError.noZipCodeInView
-            }
             let service = makeComplianceSearchService(lookbackYears: lookbackYears)
-            let browseResult = try await service.browseCleanRestaurants(zipCodes: zipCodes)
+            let browseResult = try await service.browseCleanRestaurants(in: bounds)
             results = browseResult.results
-            browseTotalMatchCount = browseResult.totalMatched
+            browseWasTruncated = browseResult.truncated
             selection = nil
         } catch {
             errorMessage = Self.friendlyMessage(for: error)
             results = []
-            browseTotalMatchCount = nil
+            browseWasTruncated = false
         }
-    }
-
-    private func resolveZipCodes(for coordinates: [Coordinate]) async -> [String] {
-        var zipCodes: Set<String> = []
-        for coordinate in coordinates {
-            if let zipCode = await geocoder.postalCode(at: coordinate) {
-                zipCodes.insert(zipCode)
-            }
-        }
-        return Array(zipCodes)
     }
 
     private func makeComplianceSearchService(lookbackYears: Int) -> ComplianceSearchService {
         ComplianceSearchService(
             placeSearch: placeSearch,
             inspectionService: KingCountyInspectionService(),
-            geocoder: geocoder,
             lookbackYears: lookbackYears
         )
     }
@@ -108,14 +90,11 @@ final class SearchViewModel: ObservableObject {
 
     private enum SearchError: LocalizedError {
         case missingLocation
-        case noZipCodeInView
 
         var errorDescription: String? {
             switch self {
             case .missingLocation:
                 return "Enter a neighborhood, city, or address to search near, e.g. \"Capitol Hill, Seattle.\""
-            case .noZipCodeInView:
-                return "Couldn't determine a zip code for this area. Try panning to a different spot."
             }
         }
     }
