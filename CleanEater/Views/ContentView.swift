@@ -8,7 +8,7 @@ struct ContentView: View {
 
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googleKeyRevision = ""
-    @AppStorage(SettingsKey.mapPinnedOnly) private var mapPinnedOnly = false
+    @AppStorage(SettingsKey.source) private var source: RestaurantSource = .area
 
     @State private var viewMode: ViewMode = .map
     @State private var selection: Set<Restaurant.ID> = []
@@ -20,7 +20,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(filters: filters, pins: pins, selection: $selection, setPinned: setPinned, share: share)
+            Sidebar(source: $source, filters: filters, pins: pins, share: share)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
         } detail: {
             content
@@ -35,10 +35,10 @@ struct ContentView: View {
         .navigationSubtitle(subtitle)
         .onChange(of: selection) { _, newValue in
             if !newValue.isEmpty { showInspector = true }
-            if newValue.count == 1, viewMode == .map,
-               let pin = pins.restaurants.first(where: { newValue.contains($0.id) }) {
-                showOnMap(pin)
-            }
+        }
+        .onChange(of: source) { _, newSource in
+            selection = selection.filter { id in listResults.contains { $0.id == id } }
+            if newSource == .pinned, viewMode == .map { fitMapToPins() }
         }
         .onChange(of: search.restaurants) { _, restaurants in
             pins.update(from: restaurants)
@@ -64,9 +64,14 @@ struct ContentView: View {
         search.restaurants.filter { pins.isPinned($0.id) || filters.passes($0) }
     }
 
+    /// The list: the searched area's results, or every pin.
+    private var listResults: [Restaurant] {
+        source == .pinned ? pins.restaurants : searchResults
+    }
+
     /// The map: the search plus every pin wherever it is, or only pins.
     private var mapResults: [Restaurant] {
-        if mapPinnedOnly { return pins.restaurants }
+        if source == .pinned { return pins.restaurants }
         let shown = Set(searchResults.map(\.id))
         return searchResults + pins.restaurants.filter { !shown.contains($0.id) }
     }
@@ -100,6 +105,10 @@ struct ContentView: View {
     }
 
     private var subtitle: String {
+        if source == .pinned {
+            let count = pins.restaurants.count
+            return "\(count) pinned restaurant\(count == 1 ? "" : "s")"
+        }
         guard search.hasSearched else { return "Search an area on the map to begin" }
         let shown = searchResults.count
         return "\(shown) shown of \(search.restaurants.count) in this area"
@@ -111,13 +120,39 @@ struct ContentView: View {
         }
     }
 
+    /// Switches to the map, centered on a restaurant.
+    private func showOnMap(_ id: Restaurant.ID) {
+        guard let restaurant = restaurants([id]).first else { return }
+        selection = [id]
+        viewMode = .map
+        center(on: restaurant)
+    }
+
+    /// Zooms the map to fit every pin.
+    private func fitMapToPins() {
+        let coordinates = pins.restaurants.map(\.coordinate)
+        guard let minLat = coordinates.map(\.latitude).min(), let maxLat = coordinates.map(\.latitude).max(),
+              let minLon = coordinates.map(\.longitude).min(), let maxLon = coordinates.map(\.longitude).max()
+        else { return }
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2, longitude: (minLon + maxLon) / 2),
+            span: MKCoordinateSpan(latitudeDelta: max((maxLat - minLat) * 1.3, 0.01), longitudeDelta: max((maxLon - minLon) * 1.3, 0.01))
+        )
+        move(to: region)
+    }
+
     /// Centers the map on a restaurant, keeping the current zoom unless it's zoomed far out.
-    private func showOnMap(_ restaurant: Restaurant) {
+    private func center(on restaurant: Restaurant) {
         let span = visibleRegion.map { $0.span.latitudeDelta < 0.1 ? $0.span : MKCoordinateRegion.seattle.span }
             ?? MKCoordinateRegion.seattle.span
-        withAnimation {
-            cameraPosition = .region(MKCoordinateRegion(center: restaurant.coordinate.clLocationCoordinate, span: span))
-        }
+        move(to: MKCoordinateRegion(center: restaurant.coordinate.clLocationCoordinate, span: span))
+    }
+
+    /// Also records the region as the map's last one, because a map that's just
+    /// appearing (after switching from the list) restores that and would undo the move.
+    private func move(to region: MKCoordinateRegion) {
+        visibleRegion = region
+        withAnimation { cameraPosition = .region(region) }
     }
 
     @ViewBuilder
@@ -129,13 +164,24 @@ struct ContentView: View {
                 pinnedIDs: pins.ids,
                 search: search,
                 selection: mapSelection,
-                pinnedOnly: $mapPinnedOnly,
+                showingPinned: source == .pinned,
                 cameraPosition: $cameraPosition,
                 visibleRegion: $visibleRegion,
                 searchArea: { bounds in
+                    source = .area
                     Task { await search.search(in: bounds, lookbackYears: lookbackYears) }
                 }
             )
+        case .list where source == .pinned:
+            if pins.restaurants.isEmpty {
+                ContentUnavailableView(
+                    "No Pinned Restaurants",
+                    systemImage: "pin",
+                    description: Text("Select a restaurant and press \u{2318}D to pin it.")
+                )
+            } else {
+                table(pins.restaurants)
+            }
         case .list:
             if let errorMessage = search.errorMessage {
                 ContentUnavailableView("Search Problem", systemImage: "exclamationmark.triangle", description: Text(errorMessage))
@@ -148,16 +194,21 @@ struct ContentView: View {
             } else if searchResults.isEmpty {
                 ContentUnavailableView("No Matching Restaurants", systemImage: "fork.knife", description: Text(emptyDescription))
             } else {
-                RestaurantTable(
-                    restaurants: searchResults,
-                    selection: $selection,
-                    sortOrder: $sortOrder,
-                    isPinned: pins.isPinned,
-                    setPinned: setPinned,
-                    share: share
-                )
+                table(searchResults)
             }
         }
+    }
+
+    private func table(_ restaurants: [Restaurant]) -> some View {
+        RestaurantTable(
+            restaurants: restaurants,
+            selection: $selection,
+            sortOrder: $sortOrder,
+            isPinned: pins.isPinned,
+            setPinned: setPinned,
+            share: share,
+            showOnMap: showOnMap
+        )
     }
 
     @ViewBuilder

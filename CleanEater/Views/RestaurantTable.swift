@@ -8,6 +8,8 @@ struct RestaurantTable: View {
     let isPinned: (Restaurant.ID) -> Bool
     let setPinned: (Set<Restaurant.ID>, Bool) -> Void
     let share: (Set<Restaurant.ID>) -> SharedRestaurants
+    /// Double-clicking a row, or "Show on Map".
+    let showOnMap: (Restaurant.ID) -> Void
 
     var body: some View {
         Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
@@ -64,6 +66,10 @@ struct RestaurantTable: View {
         }
         .contextMenu(forSelectionType: Restaurant.ID.self) { ids in
             if !ids.isEmpty {
+                if ids.count == 1, let id = ids.first {
+                    Button("Show on Map") { showOnMap(id) }
+                    Divider()
+                }
                 let allPinned = ids.allSatisfy(isPinned)
                 Button(allPinned ? "Unpin" : "Pin") { setPinned(ids, !allPinned) }
                 Divider()
@@ -74,6 +80,8 @@ struct RestaurantTable: View {
                 }
                 Button("Copy") { share(ids).copyToClipboard() }
             }
+        } primaryAction: { ids in
+            if ids.count == 1, let id = ids.first { showOnMap(id) }
         }
         .onCopyCommand { selection.isEmpty ? [] : share(selection).itemProviders }
     }

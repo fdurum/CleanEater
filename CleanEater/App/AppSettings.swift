@@ -7,8 +7,15 @@ enum SettingsKey {
     static let lookbackYears = "lookbackYears"
     /// Changes whenever the Google Places key is saved; the key itself is in the Keychain.
     static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
-    /// The map shows only pinned restaurants.
-    static let mapPinnedOnly = "mapPinnedOnly"
+    /// What the window shows: the searched area or the pinned restaurants.
+    static let source = "source"
+}
+
+/// What the window shows, chosen in the sidebar. The toolbar chooses map or list.
+enum RestaurantSource: String, CaseIterable, Identifiable {
+    case area, pinned
+
+    var id: Self { self }
 }
 
 enum SettingsDefault {

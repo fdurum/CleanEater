@@ -8,7 +8,8 @@ struct RestaurantMapView: View {
     let pinnedIDs: Set<Restaurant.ID>
     let search: SearchModel
     @Binding var selection: Restaurant.ID?
-    @Binding var pinnedOnly: Bool
+    /// Showing pinned restaurants rather than the searched area.
+    let showingPinned: Bool
     /// Owned by the parent so the map keeps its place when switching views.
     @Binding var cameraPosition: MapCameraPosition
     @Binding var visibleRegion: MKCoordinateRegion?
@@ -59,7 +60,6 @@ struct RestaurantMapView: View {
                 HStack(spacing: 8) {
                     Button {
                         guard let visibleRegion else { return }
-                        pinnedOnly = false
                         searchArea(visibleRegion.bounds)
                     } label: {
                         if search.isSearching {
@@ -73,12 +73,7 @@ struct RestaurantMapView: View {
                     .help("Find King County restaurants in the visible area (⌘R)")
                     .disabled(search.isSearching || visibleRegion == nil)
 
-                    Divider().frame(height: 14)
-                    Toggle("Pinned Only", isOn: $pinnedOnly)
-                        .toggleStyle(.checkbox)
-                        .help("Show only your pinned restaurants. Your search results come back when you uncheck this.")
-
-                    if search.wasTruncated, !pinnedOnly {
+                    if search.wasTruncated, !showingPinned {
                         Divider().frame(height: 14)
                         Text("Too many to show all — zoom in")
                             .font(.caption)

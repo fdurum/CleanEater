@@ -1,85 +1,66 @@
 import SwiftUI
 
-/// Pinned restaurants and the filters.
+/// What to show (the searched area or the pinned restaurants), then the filters.
 struct Sidebar: View {
+    @Binding var source: RestaurantSource
     @Bindable var filters: RestaurantFilters
     let pins: PinnedStore
-    @Binding var selection: Set<Restaurant.ID>
-    let setPinned: (Set<Restaurant.ID>, Bool) -> Void
     let share: (Set<Restaurant.ID>) -> SharedRestaurants
 
     var body: some View {
-        List(selection: $selection) {
+        List(selection: sourceSelection) {
             Section {
-                if pins.restaurants.isEmpty {
-                    Text("Select a restaurant and press ⌘D to pin it.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(pins.restaurants) { restaurant in
-                        Label {
-                            Text(restaurant.displayName)
-                        } icon: {
-                            Image(systemName: restaurant.inspections.isClean ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(restaurant.inspections.isClean ? Color.green : Color.orange)
+                Label("This Area", systemImage: "map")
+                    .tag(RestaurantSource.area)
+                Label("Pinned", systemImage: "pin")
+                    .badge(pins.restaurants.count)
+                    .tag(RestaurantSource.pinned)
+                    .contextMenu {
+                        Button {
+                            SharePicker.showAtMouse(share(pins.ids))
+                        } label: {
+                            Label("Share All Pinned\u{2026}", systemImage: "square.and.arrow.up")
                         }
-                        .tag(restaurant.id)
-                        .contextMenu {
-                            // Right-clicking a selected row acts on the whole selection.
-                            let ids = selection.contains(restaurant.id) ? selection : [restaurant.id]
-                            Button("Unpin") { setPinned(ids, false) }
-                            Divider()
-                            Button {
-                                SharePicker.showAtMouse(share(ids))
-                            } label: {
-                                Label("Share\u{2026}", systemImage: "square.and.arrow.up")
-                            }
-                            Button("Copy") { share(ids).copyToClipboard() }
-                        }
+                        Button("Copy All Pinned") { share(pins.ids).copyToClipboard() }
                     }
-                }
-            } header: {
-                HStack {
-                    Text("Pinned")
-                    Spacer()
-                    if !pins.restaurants.isEmpty {
-                        ShareButton(content: { share(pins.ids) }) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Share all pinned restaurants")
-                    }
-                }
             }
 
-            Section("Inspections") {
-                Toggle("Clean only", isOn: Binding(get: { !filters.showAll }, set: { filters.showAll = !$0 }))
-                    .help("Zero violations, never closed, and an \u{201c}Excellent\u{201d} grade on the latest inspection.")
-                Toggle("Full history only", isOn: $filters.requireFullHistory)
-                    .help("Hide places first inspected after the lookback window began, such as newly opened restaurants.")
-            }
-
-            Section("Risk Category") {
-                ForEach(1...3, id: \.self) { category in
-                    Toggle(Format.riskDescription(category), isOn: membership(category, in: $filters.riskCategories))
+            Group {
+                Section("Inspections") {
+                    Toggle("Clean only", isOn: Binding(get: { !filters.showAll }, set: { filters.showAll = !$0 }))
+                        .help("Zero violations, never closed, and an \u{201c}Excellent\u{201d} grade on the latest inspection.")
+                    Toggle("Full history only", isOn: $filters.requireFullHistory)
+                        .help("Hide places first inspected after the lookback window began, such as newly opened restaurants.")
                 }
-            }
 
-            Section("Google") {
-                Picker("Rating", selection: $filters.minimumRating) {
-                    Text("Any").tag(0.0)
-                    ForEach(RestaurantFilters.ratingChoices, id: \.self) { rating in
-                        Text("\(Format.rating(rating))+ \u{2605}").tag(rating)
+                Section("Risk Category") {
+                    ForEach(1...3, id: \.self) { category in
+                        Toggle(Format.riskDescription(category), isOn: membership(category, in: $filters.riskCategories))
                     }
                 }
-                .help("Places without a Google rating are hidden while a minimum is set.")
-                ForEach(1...4, id: \.self) { level in
-                    Toggle(Format.priceDescription(level), isOn: membership(level, in: $filters.priceLevels))
+
+                Section("Google") {
+                    Picker("Rating", selection: $filters.minimumRating) {
+                        Text("Any").tag(0.0)
+                        ForEach(RestaurantFilters.ratingChoices, id: \.self) { rating in
+                            Text("\(Format.rating(rating))+ \u{2605}").tag(rating)
+                        }
+                    }
+                    .help("Places without a Google rating are hidden while a minimum is set.")
+                    ForEach(1...4, id: \.self) { level in
+                        Toggle(Format.priceDescription(level), isOn: membership(level, in: $filters.priceLevels))
+                    }
                 }
             }
+            // Pinned restaurants are always shown, so the filters don't apply to them.
+            .disabled(source == .pinned)
         }
         .listStyle(.sidebar)
-        .onCopyCommand { selection.isEmpty ? [] : share(selection).itemProviders }
+    }
+
+    /// The sidebar always has one source selected; clicking empty space doesn't clear it.
+    private var sourceSelection: Binding<RestaurantSource?> {
+        Binding(get: { source }, set: { if let new = $0 { source = new } })
     }
 
     /// A checkbox binding for whether `value` is in a set.
