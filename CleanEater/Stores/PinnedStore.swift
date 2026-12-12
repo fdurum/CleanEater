@@ -75,7 +75,7 @@ final class PinnedStore {
     /// Fills in Google details for pins that don't have them yet.
     func loadGoogleDetails(apiKey: String) async {
         guard !apiKey.isEmpty else { return }
-        let targets = restaurants.filter { $0.google == nil || $0.google?.hasOutdatedCacheFormat == true || $0.hasMismatchedGoogle }
+        let targets = restaurants.filter(\.needsGoogleLookup)
         guard !targets.isEmpty else { return }
         _ = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey) { id, details in
             if let index = restaurants.firstIndex(where: { $0.id == id }) {

@@ -20,14 +20,19 @@ struct Restaurant: Identifiable, Hashable, Codable, Sendable {
     /// such as the apartment building a restaurant is in.
     var matchedGoogle: GoogleDetails? {
         guard let google else { return nil }
-        if let googleName = google.googleName, !BusinessName.plausiblySame(kingCounty: name, google: googleName) {
+        // Answers from before the checks can be for the building, not the restaurant.
+        if google.matchVersion == nil, let googleName = google.googleName,
+           !BusinessName.plausiblySame(kingCounty: name, google: googleName) {
             return nil
         }
         return google
     }
 
-    /// The saved Google answer is for a different place, so it needs looking up again.
-    var hasMismatchedGoogle: Bool { google != nil && matchedGoogle == nil }
+    /// Google hasn't been asked yet, or its saved answer should be asked for again.
+    var needsGoogleLookup: Bool {
+        guard let google else { return true }
+        return google.needsRecheck || matchedGoogle == nil
+    }
 
     var cuisine: String? { matchedGoogle?.cuisine }
     var rating: Double? { matchedGoogle?.rating }
@@ -103,11 +108,17 @@ struct GoogleDetails: Hashable, Codable, Sendable {
     var googleMapsURL: URL?
     /// The name it goes by publicly.
     var googleName: String?
+    /// Which version of the matching rules chose this answer; nil for answers saved
+    /// before Google's results were checked against King County's name and address.
+    var matchVersion: Int?
 
     var name: String? { googleName }
 
-    /// Saved before the app asked Google for the name and link.
-    var hasOutdatedCacheFormat: Bool { rating != nil && googleName == nil }
+    static let currentMatchVersion = 2
+
+    /// Saved before the current matching rules and too thin to check: "nothing found",
+    /// or saved before the app asked Google for the name. Worth asking again.
+    var needsRecheck: Bool { matchVersion == nil && googleName == nil }
 }
 
 /// Whether Google's name for a place is plausibly the business King County inspected.
@@ -122,6 +133,38 @@ enum BusinessName {
         if countyJoined.contains(placeJoined) || placeJoined.contains(countyJoined) { return true }
         // "ELIPS LLC DBA PHO WORLD" vs "Pho World": a distinctive word in common.
         return !Set(county.filter(isDistinctive)).isDisjoint(with: place.filter(isDistinctive))
+    }
+
+    /// Whether Google's address is King County's street address: the same number and
+    /// street, and the same suite when both give one. "4106 STONE WAY N, 104" matches
+    /// "4106 Stone Way N #104, Seattle, WA 98103, USA".
+    static func sameStreetAddress(kingCounty: String?, google: String?) -> Bool {
+        guard let kingCounty, let google else { return false }
+        let countyStreet = kingCounty.split(separator: ",", maxSplits: 1).first.map(String.init) ?? kingCounty
+        let county = words(countyStreet), place = words(google)
+        guard county.count >= 2, place.count >= 2, county[0].allSatisfy(\.isNumber),
+              county[0] == place[0], county[1] == place[1] else { return false }
+        if let countyUnit = unit(inKingCounty: kingCounty), let placeUnit = unit(inGoogle: google) {
+            return countyUnit == placeUnit
+        }
+        return true
+    }
+
+    /// "4106 STONE WAY N, 104" → "104"; "4336 ROOSEVELT WAY NE, #E" → "E".
+    private static func unit(inKingCounty address: String) -> String? {
+        let parts = address.split(separator: ",", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        return words(String(parts[1])).last
+    }
+
+    /// The word after "#", "Suite", "Ste", "Unit" or "Apt".
+    private static func unit(inGoogle address: String) -> String? {
+        let street = address.split(separator: ",").first.map(String.init) ?? address
+        let spaced = street.replacingOccurrences(of: "#", with: " UNIT ")
+        let parts = words(spaced)
+        guard let index = parts.firstIndex(where: { ["UNIT", "SUITE", "STE", "APT"].contains($0) }),
+              index + 1 < parts.count else { return nil }
+        return parts[index + 1]
     }
 
     /// Upper-cased letters and digits, with apostrophes dropped so "Petoskey's" is one word.

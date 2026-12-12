@@ -11,6 +11,7 @@ struct GooglePlaces: Sendable {
     private static let fieldMask = [
         "places.location", "places.displayName", "places.primaryType", "places.primaryTypeDisplayName",
         "places.rating", "places.userRatingCount", "places.priceLevel", "places.googleMapsUri",
+        "places.types", "places.formattedAddress",
     ].joined(separator: ",")
     /// Google's pin must be this close to King County's to count as the same place.
     private static let maxMatchDistance = 150.0
@@ -96,12 +97,22 @@ struct GooglePlaces: Sendable {
             throw GooglePlacesError(statusCode: statusCode, message: message)
         }
 
-        let places = try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []
-        guard let place = places.first(where: { place in
-            guard let location = place.location, let name = place.displayName?.text else { return false }
+        let nearby = (try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []).filter { place in
+            guard let location = place.location else { return false }
             return restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
-                && BusinessName.plausiblySame(kingCounty: restaurant.name, google: name)
-        }) else { return GoogleDetails() }
+        }
+        // Best: a name that matches King County's. Otherwise a food business at the same
+        // street address and suite, for restaurants that go by another name than King
+        // County's ("Haerfest" for "FREMONT HARVEST"). Not the building itself.
+        let byName = nearby.first { place in
+            place.displayName.map { BusinessName.plausiblySame(kingCounty: restaurant.name, google: $0.text) } ?? false
+        }
+        let byAddress = nearby.first { place in
+            place.isFoodOrDrink && BusinessName.sameStreetAddress(kingCounty: restaurant.address, google: place.formattedAddress)
+        }
+        guard let place = byName ?? byAddress else {
+            return GoogleDetails(matchVersion: GoogleDetails.currentMatchVersion)
+        }
 
         return GoogleDetails(
             cuisine: Self.cuisine(primaryType: place.primaryType, displayName: place.primaryTypeDisplayName?.text),
@@ -109,7 +120,8 @@ struct GooglePlaces: Sendable {
             ratingCount: place.userRatingCount,
             priceLevel: place.priceLevel.flatMap(Self.priceLevels.firstIndex(of:)),
             googleMapsURL: place.googleMapsUri.flatMap(URL.init(string:)),
-            googleName: place.displayName?.text
+            googleName: place.displayName?.text,
+            matchVersion: GoogleDetails.currentMatchVersion
         )
     }
 
@@ -145,6 +157,22 @@ struct GooglePlaces: Sendable {
             let userRatingCount: Int?
             let priceLevel: String?
             let googleMapsUri: String?
+            let types: [String]?
+            let formattedAddress: String?
+
+            /// A restaurant, café, bar, bakery, grocery and the like; not, say, the
+            /// apartment building a restaurant is in.
+            var isFoodOrDrink: Bool {
+                if primaryType?.hasSuffix("_restaurant") == true { return true }
+                return !Set(types ?? []).isDisjoint(with: Self.foodTypes)
+            }
+
+            private static let foodTypes: Set<String> = [
+                "restaurant", "food", "cafe", "coffee_shop", "bar", "pub", "wine_bar", "bakery",
+                "meal_takeaway", "meal_delivery", "ice_cream_shop", "dessert_shop", "deli",
+                "sandwich_shop", "food_court", "brewery", "winery", "catering_service",
+                "grocery_store", "supermarket", "convenience_store", "food_store", "liquor_store",
+            ]
         }
         struct LocalizedText: Decodable { let text: String }
         struct LatLng: Decodable { let latitude: Double; let longitude: Double }
@@ -196,14 +224,14 @@ actor GoogleDetailsCache {
 
     func details(for restaurant: Restaurant) -> GoogleDetails? {
         guard let entry = entries[restaurant.id], entry.fetched.timeIntervalSinceNow > -Self.maxAge else { return nil }
-        // Answers saved before names were checked can be for a different place, such as
-        // the building a restaurant is in; ask again.
-        if let name = entry.details.googleName, !BusinessName.plausiblySame(kingCounty: restaurant.name, google: name) {
-            return nil
+        // Answers saved before the current checks: ask again if there's too little to
+        // check, or if they're for a different place, such as the building a restaurant is in.
+        if entry.details.matchVersion == nil {
+            if entry.details.needsRecheck { return nil }
+            if let name = entry.details.googleName, !BusinessName.plausiblySame(kingCounty: restaurant.name, google: name) {
+                return nil
+            }
         }
-        // Answers saved before the app asked for the name and link have a rating but
-        // neither; ask again so those restaurants get Google's name and direct link.
-        if entry.details.rating != nil, entry.details.googleName == nil { return nil }
         return entry.details
     }
 
