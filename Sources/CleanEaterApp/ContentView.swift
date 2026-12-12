@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
     @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
     @AppStorage(SettingsKey.requireFullHistory) private var requireFullHistory = SettingsDefault.requireFullHistory
+    @AppStorage(SettingsKey.minimumRating) private var minimumRating = SettingsDefault.minimumRating
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googlePlacesKeyRevision = ""
     @State private var hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
 
@@ -18,14 +19,33 @@ struct ContentView: View {
     @State private var cameraPosition: MapCameraPosition = .region(SavedMapRegion.load() ?? RestaurantMapView.initialRegion)
     @State private var visibleRegion: MKCoordinateRegion? = SavedMapRegion.load() ?? RestaurantMapView.initialRegion
 
+    /// Results Google is asked about: everything passing the filters except rating,
+    /// since ratings only arrive from those lookups.
     private var visibleResults: [CleanRestaurantResult] {
-        viewModel.results.filter(passesFilters)
+        viewModel.results.filter(passesNonRatingFilters)
     }
 
-    private func passesFilters(_ result: CleanRestaurantResult) -> Bool {
+    private func passesNonRatingFilters(_ result: CleanRestaurantResult) -> Bool {
         (showAllResults || result.summary.isClean)
             && passesRiskFilter(result)
             && (!requireFullHistory || result.summary.historyCoversWindow)
+    }
+
+    private func passesFilters(_ result: CleanRestaurantResult) -> Bool {
+        passesNonRatingFilters(result) && passesRatingFilter(result)
+    }
+
+    /// With a minimum set, places without a Google rating (yet) are hidden.
+    private func passesRatingFilter(_ result: CleanRestaurantResult) -> Bool {
+        guard minimumRating > 0 else { return true }
+        guard let rating = result.rating else { return false }
+        return rating >= minimumRating
+    }
+
+    private static let ratingOptions: [Double] = [3.5, 4.0, 4.5]
+
+    private var ratingMenuTitle: String {
+        minimumRating > 0 ? "Rating: \(minimumRating.formatted(.number.precision(.fractionLength(1))))+" : "Rating: Any"
     }
 
     /// What the Map and List show: the search results that pass the filters, plus every
@@ -77,7 +97,7 @@ struct ContentView: View {
         guard !viewModel.results.isEmpty else { return nil }
         if let message = viewModel.cuisineErrorMessage { return message }
         if !hasGooglePlacesKey {
-            return "Add a Google Places API key in Settings (⌘,) to see cuisines."
+            return "Add a Google Places API key in Settings (⌘,) to see cuisine, rating and price."
         }
         return nil
     }
@@ -165,6 +185,18 @@ struct ContentView: View {
                         }
                     }
                     .help("King County's risk category: I is lowest (e.g. pre-packaged food), III is highest (complex cooking).")
+                }
+                ToolbarItem(placement: .automatic) {
+                    Menu(ratingMenuTitle) {
+                        Picker("Minimum Google Rating", selection: $minimumRating) {
+                            Text("Any Rating").tag(0.0)
+                            ForEach(Self.ratingOptions, id: \.self) { option in
+                                Text("\(option.formatted(.number.precision(.fractionLength(1)))) Stars and Up").tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                    .help("Minimum Google user rating. Places without a rating are hidden while this is set.")
                 }
                 ToolbarItem(placement: .automatic) {
                     Toggle("Full History Only", isOn: $requireFullHistory)
@@ -265,6 +297,22 @@ struct ContentView: View {
                 TableColumn("Inspections", value: \.summary.inspectionCount) { result in
                     Text("\(result.summary.inspectionCount)")
                 }
+                TableColumn("Rating", value: \.sortRating) { result in
+                    if let rating = result.rating {
+                        Text(GoogleLabels.rating(rating, count: result.ratingCount))
+                    } else {
+                        Text("—").foregroundStyle(.tertiary)
+                    }
+                }
+                .width(min: 70, ideal: 80)
+                TableColumn("Price", value: \.sortPrice) { result in
+                    if let level = result.priceLevel {
+                        Text(GoogleLabels.priceSymbol(level))
+                    } else {
+                        Text("—").foregroundStyle(.tertiary)
+                    }
+                }
+                .width(45)
                 TableColumn("Links") { result in
                     HStack(spacing: 10) {
                         if let businessID = result.summary.businessID,
@@ -288,7 +336,7 @@ struct ContentView: View {
 
     private var emptyStateDescription: String {
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk filter to see more."
+        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d}, turn off \u{201c}Full History Only\u{201d}, or widen the Risk or Rating filter to see more."
     }
 }
 
@@ -302,6 +350,33 @@ private extension CleanRestaurantResult {
     var sortStatus: Int { summary.isClean ? 0 : 1 + summary.violationCount }
     /// Unknown sorts below Category I.
     var sortRisk: Int { riskCategory ?? 0 }
+    /// Unrated sorts below every rating.
+    var sortRating: Double { rating ?? -1 }
+    /// Unknown sorts below free.
+    var sortPrice: Int { priceLevel ?? -1 }
+}
+
+enum GoogleLabels {
+    /// "4.6 (812)"
+    static func rating(_ rating: Double, count: Int?) -> String {
+        let value = rating.formatted(.number.precision(.fractionLength(1)))
+        guard let count else { return value }
+        return "\(value) (\(count.formatted()))"
+    }
+
+    static func priceSymbol(_ level: Int) -> String {
+        level == 0 ? "Free" : String(repeating: "$", count: level)
+    }
+
+    static func priceDescription(_ level: Int) -> String {
+        switch level {
+        case 0: return "Free"
+        case 1: return "$ \u{2014} Inexpensive"
+        case 2: return "$$ \u{2014} Moderate"
+        case 3: return "$$$ \u{2014} Expensive"
+        default: return "$$$$ \u{2014} Very expensive"
+        }
+    }
 }
 
 enum RiskCategoryLabel {

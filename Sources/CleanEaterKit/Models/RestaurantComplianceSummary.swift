@@ -59,6 +59,22 @@ public struct CleanRestaurantResult: Identifiable, Hashable, Sendable, Codable {
     public let riskCategory: Int?
     /// Cuisine from Google Places (e.g. "Thai"), filled in after the search.
     public var cuisine: String?
+    /// Google user rating (1.0–5.0) and how many people rated, filled in after the search.
+    public var rating: Double?
+    public var ratingCount: Int?
+    /// Google price level, 0 (free) to 4 (very expensive).
+    public var priceLevel: Int?
+
+    /// The Google-sourced fields together.
+    public var placeDetails: PlaceDetails {
+        get { PlaceDetails(cuisine: cuisine, rating: rating, ratingCount: ratingCount, priceLevel: priceLevel) }
+        set {
+            cuisine = newValue.cuisine
+            rating = newValue.rating
+            ratingCount = newValue.ratingCount
+            priceLevel = newValue.priceLevel
+        }
+    }
 
     public var id: String { place.id }
 

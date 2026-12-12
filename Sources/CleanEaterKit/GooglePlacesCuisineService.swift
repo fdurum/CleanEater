@@ -1,10 +1,28 @@
 import Foundation
 
-/// Looks up a restaurant's cuisine with Google's Places API (New): one Text Search
-/// request per restaurant ("name, address"), reading Google's `primaryType` /
-/// `primaryTypeDisplayName` (e.g. `thai_restaurant` / "Thai Restaurant").
+/// What Google Places knows about a restaurant that King County doesn't.
+public struct PlaceDetails: Codable, Hashable, Sendable {
+    public var cuisine: String?
+    /// Average Google user rating, 1.0–5.0.
+    public var rating: Double?
+    public var ratingCount: Int?
+    /// 0 (free) to 4 (very expensive).
+    public var priceLevel: Int?
+
+    public init(cuisine: String? = nil, rating: Double? = nil, ratingCount: Int? = nil, priceLevel: Int? = nil) {
+        self.cuisine = cuisine
+        self.rating = rating
+        self.ratingCount = ratingCount
+        self.priceLevel = priceLevel
+    }
+}
+
+/// Looks up a restaurant's cuisine, rating and price level with Google's Places API
+/// (New): one Text Search request per restaurant ("name, address"), reading Google's
+/// `primaryType` / `primaryTypeDisplayName` (e.g. `thai_restaurant` / "Thai
+/// Restaurant"), `rating`, `userRatingCount` and `priceLevel`.
 ///
-/// Answers, including "no cuisine found", are cached on disk for 30 days, which is as
+/// Answers, including "nothing found", are cached on disk for 30 days, which is as
 /// long as Google's terms allow Places content to be kept.
 public struct GooglePlacesCuisineService: Sendable {
     private static let endpoint = URL(string: "https://places.googleapis.com/v1/places:searchText")!
@@ -19,17 +37,16 @@ public struct GooglePlacesCuisineService: Sendable {
         self.session = session
     }
 
-    /// - Returns: A label like "Thai", or nil when Google has no specific cuisine.
-    public func cuisine(for result: CleanRestaurantResult) async throws -> String? {
-        if let cached = await CuisineCache.shared.lookup(result.id) {
-            return cached.cuisine
+    public func details(for result: CleanRestaurantResult) async throws -> PlaceDetails {
+        if let cached = await PlaceDetailsCache.shared.lookup(result.id) {
+            return cached.details
         }
-        let cuisine = try await fetchCuisine(for: result.place)
-        await CuisineCache.shared.store(cuisine, for: result.id)
-        return cuisine
+        let details = try await fetchDetails(for: result.place)
+        await PlaceDetailsCache.shared.store(details, for: result.id)
+        return details
     }
 
-    private func fetchCuisine(for place: PlaceCandidate) async throws -> String? {
+    private func fetchDetails(for place: PlaceCandidate) async throws -> PlaceDetails {
         let textQuery = [YelpLink.cleanedName(place.name), place.streetAddress, place.city, "WA"]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -47,7 +64,7 @@ public struct GooglePlacesCuisineService: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
-        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location", forHTTPHeaderField: "X-Goog-FieldMask")
+        request.setValue("places.primaryType,places.primaryTypeDisplayName,places.location,places.rating,places.userRatingCount,places.priceLevel", forHTTPHeaderField: "X-Goog-FieldMask")
         request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await session.data(for: request)
@@ -60,9 +77,23 @@ public struct GooglePlacesCuisineService: Sendable {
         guard let match = decoded.places?.first,
               let location = match.location,
               Self.distanceMeters(place.coordinate, Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistanceMeters
-        else { return nil }
-        return Self.label(primaryType: match.primaryType, displayName: match.primaryTypeDisplayName?.text)
+        else { return PlaceDetails() }
+        return PlaceDetails(
+            cuisine: Self.label(primaryType: match.primaryType, displayName: match.primaryTypeDisplayName?.text),
+            rating: match.rating,
+            ratingCount: match.userRatingCount,
+            priceLevel: match.priceLevel.flatMap(Self.priceLevels.firstIndex(of:))
+        )
     }
+
+    /// Google's price level names, in order of their numeric level.
+    private static let priceLevels = [
+        "PRICE_LEVEL_FREE",
+        "PRICE_LEVEL_INEXPENSIVE",
+        "PRICE_LEVEL_MODERATE",
+        "PRICE_LEVEL_EXPENSIVE",
+        "PRICE_LEVEL_VERY_EXPENSIVE",
+    ]
 
     /// "Thai Restaurant" → "Thai"; "Coffee Shop" stays; a plain "Restaurant" → nil.
     static func label(primaryType: String?, displayName: String?) -> String? {
@@ -100,6 +131,9 @@ public struct GooglePlacesCuisineService: Sendable {
             let primaryType: String?
             let primaryTypeDisplayName: LocalizedText?
             let location: LatLng?
+            let rating: Double?
+            let userRatingCount: Int?
+            let priceLevel: String?
         }
         struct LocalizedText: Decodable { let text: String }
         struct LatLng: Decodable { let latitude: Double; let longitude: Double }
@@ -123,13 +157,13 @@ public struct GooglePlacesError: LocalizedError {
     public var isAuthorizationProblem: Bool { statusCode == 400 || statusCode == 401 || statusCode == 403 }
 }
 
-/// On-disk cache of cuisine answers keyed by King County business ID.
-actor CuisineCache {
-    static let shared = CuisineCache()
+/// On-disk cache of Google answers keyed by King County business ID.
+actor PlaceDetailsCache {
+    static let shared = PlaceDetailsCache()
     private static let maxAge: TimeInterval = 30 * 24 * 60 * 60
 
     struct Entry: Codable {
-        let cuisine: String?
+        let details: PlaceDetails
         let fetched: Date
     }
 
@@ -139,7 +173,7 @@ actor CuisineCache {
     private init() {
         let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("CleanEater", isDirectory: true)
-        fileURL = directory?.appendingPathComponent("cuisine-cache.json")
+        fileURL = directory?.appendingPathComponent("place-details-cache.json")
         if let directory {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
@@ -157,8 +191,8 @@ actor CuisineCache {
         return entry
     }
 
-    func store(_ cuisine: String?, for id: String) {
-        entries[id] = Entry(cuisine: cuisine, fetched: Date())
+    func store(_ details: PlaceDetails, for id: String) {
+        entries[id] = Entry(details: details, fetched: Date())
         guard let fileURL, let data = try? JSONEncoder().encode(entries) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }

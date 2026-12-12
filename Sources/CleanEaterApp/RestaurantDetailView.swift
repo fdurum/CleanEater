@@ -42,6 +42,13 @@ struct RestaurantDetailView: View {
                     if let cuisine = result.cuisine {
                         detailRow(label: "Cuisine", value: cuisine)
                     }
+                    if let rating = result.rating {
+                        let count = result.ratingCount.map { " from \($0.formatted()) rating\($0 == 1 ? "" : "s")" } ?? ""
+                        detailRow(label: "Google rating", value: "\(rating.formatted(.number.precision(.fractionLength(1)))) \u{2605}\(count)")
+                    }
+                    if let priceLevel = result.priceLevel {
+                        detailRow(label: "Price", value: GoogleLabels.priceDescription(priceLevel))
+                    }
                     detailRow(label: "Inspections", value: "\(result.summary.inspectionCount) since this app's lookback window began")
                     detailRow(label: "Violations", value: "\(result.summary.violationCount)")
                     if let riskCategory = result.riskCategory {
@@ -79,7 +86,7 @@ struct RestaurantDetailView: View {
 
                 Spacer()
 
-                Text("Sources: King County Food Establishment Inspection Data; cuisine from Google")
+                Text("Sources: King County Food Establishment Inspection Data; cuisine, rating and price from Google")
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
             }

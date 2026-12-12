@@ -84,7 +84,7 @@ final class SearchViewModel: ObservableObject {
         let targets = pending.compactMap { byID[$0] }
         let maxConcurrent = 6
 
-        await withTaskGroup(of: (String, Result<String?, Error>).self) { group in
+        await withTaskGroup(of: (String, Result<PlaceDetails, Error>).self) { group in
             var nextIndex = 0
             var stopped = false
 
@@ -96,14 +96,14 @@ final class SearchViewModel: ObservableObject {
 
             for await (id, outcome) in group {
                 switch outcome {
-                case .success(let cuisine):
+                case .success(let details):
                     cuisineRequested.insert(id)
-                    if let cuisine, let index = results.firstIndex(where: { $0.id == id }) {
-                        results[index].cuisine = cuisine
+                    if let index = results.firstIndex(where: { $0.id == id }) {
+                        results[index].placeDetails = details
                     }
                 case .failure(let error as GooglePlacesError) where error.isAuthorizationProblem:
                     // A bad key fails every request the same way; stop asking.
-                    cuisineErrorMessage = "Cuisine unavailable — \(error.localizedDescription)"
+                    cuisineErrorMessage = "Google details unavailable — \(error.localizedDescription)"
                     stopped = true
                     group.cancelAll()
                 case .failure:
@@ -120,9 +120,9 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
-    nonisolated private static func lookUpCuisine(_ target: CleanRestaurantResult, with service: GooglePlacesCuisineService) async -> (String, Result<String?, Error>) {
+    nonisolated private static func lookUpCuisine(_ target: CleanRestaurantResult, with service: GooglePlacesCuisineService) async -> (String, Result<PlaceDetails, Error>) {
         do {
-            return (target.id, .success(try await service.cuisine(for: target)))
+            return (target.id, .success(try await service.details(for: target)))
         } catch {
             return (target.id, .failure(error))
         }
