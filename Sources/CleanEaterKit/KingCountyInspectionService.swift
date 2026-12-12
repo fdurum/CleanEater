@@ -169,6 +169,8 @@ public struct KingCountyBusinessPoint: Sendable {
     public let address: String?
     public let city: String?
     public let coordinate: Coordinate
+    /// King County's risk category, 1 (lowest) to 3 (highest).
+    public let riskCategory: Int?
 }
 
 /// King County's own geocoded point for every food business — the ArcGIS feature layer
@@ -195,7 +197,7 @@ public final class KingCountyBusinessMapService: @unchecked Sendable {
             URLQueryItem(name: "outSR", value: "4326"),
             URLQueryItem(name: "spatialRel", value: "esriSpatialRelIntersects"),
             URLQueryItem(name: "where", value: "Business_Status = 'Active'"),
-            URLQueryItem(name: "outFields", value: "Business_Record_ID,Business_Name,Business_Address,Business_City"),
+            URLQueryItem(name: "outFields", value: "Business_Record_ID,Business_Name,Business_Address,Business_City,Business_Establishment_Descr"),
             URLQueryItem(name: "returnGeometry", value: "true"),
         ]
         let (data, response) = try await session.data(from: components.url!)
@@ -214,10 +216,26 @@ public final class KingCountyBusinessMapService: @unchecked Sendable {
                 name: name,
                 address: feature.attributes.Business_Address,
                 city: feature.attributes.Business_City,
-                coordinate: Coordinate(latitude: geometry.y, longitude: geometry.x)
+                coordinate: Coordinate(latitude: geometry.y, longitude: geometry.x),
+                riskCategory: Self.riskCategory(fromDescription: feature.attributes.Business_Establishment_Descr)
             )
         }
         return (businesses, decoded.exceededTransferLimit ?? false)
+    }
+
+    /// Pulls the category out of descriptions like "Seating 13-50 - Risk Category III"
+    /// or "School Lunch Program - Risk II".
+    static func riskCategory(fromDescription description: String?) -> Int? {
+        guard let description,
+              let match = description.range(of: #"Risk (Category )?I{1,3}\b"#, options: [.regularExpression, .caseInsensitive])
+        else { return nil }
+        let numeral = description[match].split(separator: " ").last.map { $0.uppercased() }
+        switch numeral {
+        case "I": return 1
+        case "II": return 2
+        case "III": return 3
+        default: return nil
+        }
     }
 
     private struct QueryResponse: Decodable {
@@ -234,6 +252,7 @@ public final class KingCountyBusinessMapService: @unchecked Sendable {
             let Business_Name: String?
             let Business_Address: String?
             let Business_City: String?
+            let Business_Establishment_Descr: String?
         }
 
         struct Geometry: Decodable {

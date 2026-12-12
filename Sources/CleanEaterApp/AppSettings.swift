@@ -10,10 +10,13 @@ enum SettingsKey {
     static let lookbackYears = "lookbackYears"
     static let searchRadiusMiles = "searchRadiusMiles"
     static let showAllResults = "showAllResults"
+    /// Which risk categories to show, stored as their digits, e.g. "13".
+    static let riskCategories = "riskCategories"
 }
 
 enum SettingsDefault {
     static let lookbackYears = 2
     static let searchRadiusMiles = 3.0
     static let showAllResults = false
+    static let riskCategories = "123"
 }

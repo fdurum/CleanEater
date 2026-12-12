@@ -29,6 +29,9 @@ struct RestaurantDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     detailRow(label: "Inspections", value: "\(result.summary.inspectionCount) since this app's lookback window began")
                     detailRow(label: "Violations", value: "\(result.summary.violationCount)")
+                    if let riskCategory = result.riskCategory {
+                        detailRow(label: "Risk category", value: RiskCategoryLabel.description(riskCategory))
+                    }
                     if let lastGrade = result.summary.lastGrade {
                         detailRow(label: "Most recent grade", value: lastGrade)
                     }

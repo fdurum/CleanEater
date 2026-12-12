@@ -6,6 +6,7 @@ struct ContentView: View {
 
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.showAllResults) private var showAllResults = SettingsDefault.showAllResults
+    @AppStorage(SettingsKey.riskCategories) private var riskCategories = SettingsDefault.riskCategories
 
     @State private var showInspector = false
     @State private var viewMode: ResultsViewMode = .map
@@ -13,7 +14,36 @@ struct ContentView: View {
     @State private var visibleRegion: MKCoordinateRegion? = RestaurantMapView.initialRegion
 
     private var visibleResults: [CleanRestaurantResult] {
-        showAllResults ? viewModel.results : viewModel.results.filter(\.summary.isClean)
+        viewModel.results.filter { result in
+            (showAllResults || result.summary.isClean) && passesRiskFilter(result)
+        }
+    }
+
+    private var allRiskCategoriesSelected: Bool {
+        (1...3).allSatisfy { riskCategories.contains(String($0)) }
+    }
+
+    /// A business with no known category is only hidden once the filter is narrowed.
+    private func passesRiskFilter(_ result: CleanRestaurantResult) -> Bool {
+        guard let category = result.riskCategory else { return allRiskCategoriesSelected }
+        return riskCategories.contains(String(category))
+    }
+
+    private func riskCategoryBinding(_ category: Int) -> Binding<Bool> {
+        Binding(
+            get: { riskCategories.contains(String(category)) },
+            set: { isOn in
+                var selected = Set(riskCategories.map { String($0) })
+                if isOn { selected.insert(String(category)) } else { selected.remove(String(category)) }
+                riskCategories = selected.sorted().joined()
+            }
+        )
+    }
+
+    private var riskMenuTitle: String {
+        if allRiskCategoriesSelected { return "Risk: All" }
+        let selected = (1...3).filter { riskCategories.contains(String($0)) }.map(RiskCategoryLabel.numeral)
+        return selected.isEmpty ? "Risk: None" : "Risk: \(selected.joined(separator: ", "))"
     }
 
     var body: some View {
@@ -41,6 +71,14 @@ struct ContentView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
+                ToolbarItem(placement: .automatic) {
+                    Menu(riskMenuTitle) {
+                        ForEach(1...3, id: \.self) { category in
+                            Toggle(RiskCategoryLabel.description(category), isOn: riskCategoryBinding(category))
+                        }
+                    }
+                    .help("King County's risk category: I is lowest (e.g. pre-packaged food), III is highest (complex cooking).")
                 }
                 ToolbarItem(placement: .automatic) {
                     Toggle("Show All Results", isOn: $showAllResults)
@@ -106,6 +144,10 @@ struct ContentView: View {
                 TableColumn("Status") { result in
                     StatusBadge(summary: result.summary)
                 }
+                TableColumn("Risk") { result in
+                    Text(result.riskCategory.map(RiskCategoryLabel.numeral) ?? "—")
+                }
+                .width(40)
                 TableColumn("Inspections") { result in
                     Text("\(result.summary.inspectionCount)")
                 }
@@ -122,7 +164,27 @@ struct ContentView: View {
 
     private var emptyStateDescription: String {
         let yearsPhrase = "\(lookbackYears) year\(lookbackYears == 1 ? "" : "s")"
-        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d} to see them anyway."
+        return "None of the places in this area had zero King County health-code violations and an \u{201c}Excellent\u{201d} grade in the last \(yearsPhrase). Turn on \u{201c}Show All Results\u{201d} or widen the Risk filter to see more."
+    }
+}
+
+enum RiskCategoryLabel {
+    static func numeral(_ category: Int) -> String {
+        switch category {
+        case 1: return "I"
+        case 2: return "II"
+        case 3: return "III"
+        default: return "\(category)"
+        }
+    }
+
+    static func description(_ category: Int) -> String {
+        switch category {
+        case 1: return "Category I \u{2014} lowest risk"
+        case 2: return "Category II"
+        case 3: return "Category III \u{2014} highest risk"
+        default: return "Category \(category)"
+        }
     }
 }
 

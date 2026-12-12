@@ -46,11 +46,14 @@ public struct RestaurantComplianceSummary: Hashable, Sendable {
 public struct CleanRestaurantResult: Identifiable, Hashable, Sendable {
     public let place: PlaceCandidate
     public let summary: RestaurantComplianceSummary
+    /// King County's risk category, 1 (lowest) to 3 (highest), when known.
+    public let riskCategory: Int?
 
     public var id: String { place.id }
 
-    public init(place: PlaceCandidate, summary: RestaurantComplianceSummary) {
+    public init(place: PlaceCandidate, summary: RestaurantComplianceSummary, riskCategory: Int? = nil) {
         self.place = place
         self.summary = summary
+        self.riskCategory = riskCategory
     }
 }

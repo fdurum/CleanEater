@@ -72,7 +72,8 @@ public final class ComplianceSearchService {
                     wasEverClosed: summary.wasEverClosed,
                     businessID: business.businessID,
                     lastGrade: summary.lastGrade
-                )
+                ),
+                riskCategory: business.riskCategory
             )
         }
         return BrowseResult(results: results, truncated: truncated)
