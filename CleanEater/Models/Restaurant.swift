@@ -20,8 +20,8 @@ struct Restaurant: Identifiable, Hashable, Codable, Sendable {
     /// such as the apartment building a restaurant is in.
     var matchedGoogle: GoogleDetails? {
         guard let google else { return nil }
-        // Answers from before the checks can be for the building, not the restaurant.
-        if google.matchVersion == nil, let googleName = google.googleName,
+        // Answers from older rules can be for the building, or a neighbour, not the restaurant.
+        if google.isFromOlderRules, let googleName = google.googleName,
            !BusinessName.plausiblySame(kingCounty: name, google: googleName) {
             return nil
         }
@@ -114,11 +114,14 @@ struct GoogleDetails: Hashable, Codable, Sendable {
 
     var name: String? { googleName }
 
-    static let currentMatchVersion = 2
+    static let currentMatchVersion = 3
 
-    /// Saved before the current matching rules and too thin to check: "nothing found",
-    /// or saved before the app asked Google for the name. Worth asking again.
-    var needsRecheck: Bool { matchVersion == nil && googleName == nil }
+    /// Chosen by older matching rules.
+    var isFromOlderRules: Bool { matchVersion != Self.currentMatchVersion }
+
+    /// Chosen by older rules and too thin to check: "nothing found", or saved before the
+    /// app asked Google for the name. Worth asking again.
+    var needsRecheck: Bool { isFromOlderRules && googleName == nil }
 }
 
 /// Whether Google's name for a place is plausibly the business King County inspected.
@@ -135,19 +138,21 @@ enum BusinessName {
         return !Set(county.filter(isDistinctive)).isDisjoint(with: place.filter(isDistinctive))
     }
 
-    /// Whether Google's address is King County's street address: the same number and
-    /// street, and the same suite when both give one. "4106 STONE WAY N, 104" matches
-    /// "4106 Stone Way N #104, Seattle, WA 98103, USA".
-    static func sameStreetAddress(kingCounty: String?, google: String?) -> Bool {
+    /// The same street number and street: "4106 STONE WAY N, 104" and
+    /// "4106 Stone Way N Ste 104, Seattle, WA 98103, USA".
+    static func sameStreet(kingCounty: String?, google: String?) -> Bool {
         guard let kingCounty, let google else { return false }
         let countyStreet = kingCounty.split(separator: ",", maxSplits: 1).first.map(String.init) ?? kingCounty
         let county = words(countyStreet), place = words(google)
-        guard county.count >= 2, place.count >= 2, county[0].allSatisfy(\.isNumber),
-              county[0] == place[0], county[1] == place[1] else { return false }
-        if let countyUnit = unit(inKingCounty: kingCounty), let placeUnit = unit(inGoogle: google) {
-            return countyUnit == placeUnit
-        }
-        return true
+        return county.count >= 2 && place.count >= 2 && county[0].allSatisfy(\.isNumber)
+            && county[0] == place[0] && county[1] == place[1]
+    }
+
+    /// Whether the suites match; nil when either address doesn't give one.
+    static func sameSuite(kingCounty: String?, google: String?) -> Bool? {
+        guard let kingCounty, let google,
+              let countyUnit = unit(inKingCounty: kingCounty), let placeUnit = unit(inGoogle: google) else { return nil }
+        return countyUnit == placeUnit
     }
 
     /// "4106 STONE WAY N, 104" → "104"; "4336 ROOSEVELT WAY NE, #E" → "E".

@@ -74,9 +74,50 @@ struct GooglePlaces: Sendable {
     }
 
     private func fetchDetails(for restaurant: Restaurant) async throws -> GoogleDetails {
+        let byNameSearch = try await search("\(restaurant.publicName), \(restaurant.searchLocation)", near: restaurant)
+        if let place = byNameSearch.first(where: { place in
+            place.displayName.map { BusinessName.plausiblySame(kingCounty: restaurant.name, google: $0.text) } ?? false
+        }) {
+            return details(from: place)
+        }
+        if let place = try await placeGoingByAnotherName(restaurant, alreadyFound: byNameSearch) {
+            return details(from: place)
+        }
+        return GoogleDetails(matchVersion: GoogleDetails.currentMatchVersion)
+    }
+
+    /// A restaurant whose public name differs from King County's ("Haerfest" for
+    /// "FREMONT HARVEST"): the food business Google has at the same street address that
+    /// isn't one of the other King County businesses there. Google's suite numbers can be
+    /// wrong (it puts Doce Donut Co, King County's suite 103, in 104), so they only break ties.
+    private func placeGoingByAnotherName(_ restaurant: Restaurant, alreadyFound: [SearchResponse.Place]) async throws -> SearchResponse.Place? {
+        guard let street = restaurant.address?.split(separator: ",").first.map(String.init) else { return nil }
+        let atAddress = try await search("restaurant at \(street), \(restaurant.city ?? "Seattle"), WA", near: restaurant)
+        var seen = Set<String>()
+        let candidates = (alreadyFound + atAddress).filter { place in
+            place.isFoodOrDrink
+                && BusinessName.sameStreet(kingCounty: restaurant.address, google: place.formattedAddress)
+                && seen.insert(place.displayName?.text ?? "").inserted
+        }
+        guard !candidates.isEmpty else { return nil }
+
+        let neighbours = (try? await KingCountyBusinessMap().businesses(atStreet: street))?
+            .filter { $0.id != restaurant.id } ?? []
+        let unclaimed = candidates.filter { place in
+            guard let name = place.displayName?.text else { return false }
+            return !neighbours.contains { BusinessName.plausiblySame(kingCounty: $0.name, google: name) }
+        }
+        if unclaimed.count == 1 { return unclaimed[0] }
+        let sameSuite = unclaimed.filter {
+            BusinessName.sameSuite(kingCounty: restaurant.address, google: $0.formattedAddress) == true
+        }
+        return sameSuite.count == 1 ? sameSuite[0] : nil
+    }
+
+    /// Up to five places for a text search, kept only if near King County's location.
+    private func search(_ text: String, near restaurant: Restaurant) async throws -> [SearchResponse.Place] {
         let body = SearchRequest(
-            textQuery: "\(restaurant.publicName), \(restaurant.searchLocation)",
-            // A few candidates, since the top answer can be the building rather than the restaurant.
+            textQuery: text,
             pageSize: 5,
             locationBias: .init(circle: .init(
                 center: .init(latitude: restaurant.coordinate.latitude, longitude: restaurant.coordinate.longitude),
@@ -96,25 +137,14 @@ struct GooglePlaces: Sendable {
             let message = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error.message
             throw GooglePlacesError(statusCode: statusCode, message: message)
         }
-
-        let nearby = (try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []).filter { place in
+        return (try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []).filter { place in
             guard let location = place.location else { return false }
             return restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
         }
-        // Best: a name that matches King County's. Otherwise a food business at the same
-        // street address and suite, for restaurants that go by another name than King
-        // County's ("Haerfest" for "FREMONT HARVEST"). Not the building itself.
-        let byName = nearby.first { place in
-            place.displayName.map { BusinessName.plausiblySame(kingCounty: restaurant.name, google: $0.text) } ?? false
-        }
-        let byAddress = nearby.first { place in
-            place.isFoodOrDrink && BusinessName.sameStreetAddress(kingCounty: restaurant.address, google: place.formattedAddress)
-        }
-        guard let place = byName ?? byAddress else {
-            return GoogleDetails(matchVersion: GoogleDetails.currentMatchVersion)
-        }
+    }
 
-        return GoogleDetails(
+    private func details(from place: SearchResponse.Place) -> GoogleDetails {
+        GoogleDetails(
             cuisine: Self.cuisine(primaryType: place.primaryType, displayName: place.primaryTypeDisplayName?.text),
             rating: place.rating,
             ratingCount: place.userRatingCount,
@@ -125,15 +155,17 @@ struct GooglePlaces: Sendable {
         )
     }
 
-    /// "Thai Restaurant" → "Thai"; "Coffee Shop" stays; a plain "Restaurant" → nil.
+    /// "Thai Restaurant" or "Italian restaurant" → "Thai", "Italian"; "Coffee Shop" stays;
+    /// a plain "Restaurant" → nil.
     static func cuisine(primaryType: String?, displayName: String?) -> String? {
         guard let displayName, !displayName.isEmpty, primaryType != "restaurant" else { return nil }
-        let suffix = " Restaurant"
-        if displayName.hasSuffix(suffix), displayName.count > suffix.count {
+        let suffix = " restaurant"
+        if displayName.lowercased().hasSuffix(suffix), displayName.count > suffix.count {
             return String(displayName.dropLast(suffix.count))
         }
-        return displayName
+        return displayName.prefix(1).uppercased() + displayName.dropFirst()
     }
+
 
     private struct SearchRequest: Encodable {
         let textQuery: String
@@ -226,7 +258,7 @@ actor GoogleDetailsCache {
         guard let entry = entries[restaurant.id], entry.fetched.timeIntervalSinceNow > -Self.maxAge else { return nil }
         // Answers saved before the current checks: ask again if there's too little to
         // check, or if they're for a different place, such as the building a restaurant is in.
-        if entry.details.matchVersion == nil {
+        if entry.details.isFromOlderRules {
             if entry.details.needsRecheck { return nil }
             if let name = entry.details.googleName, !BusinessName.plausiblySame(kingCounty: restaurant.name, google: name) {
                 return nil

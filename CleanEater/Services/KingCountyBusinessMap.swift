@@ -30,6 +30,15 @@ struct KingCountyBusinessMap: Sendable {
         ])
     }
 
+    /// Active businesses at a street address, whatever their suite: "4106 STONE WAY N".
+    func businesses(atStreet street: String) async throws -> [BusinessListing] {
+        let escaped = street.uppercased().replacingOccurrences(of: "'", with: "''")
+            .replacingOccurrences(of: "%", with: "").replacingOccurrences(of: "_", with: "")
+        return try await query([
+            URLQueryItem(name: "where", value: "Business_Status = 'Active' AND UPPER(Business_Address) LIKE '\(escaped)%'"),
+        ]).listings
+    }
+
     /// Upper-cased letters and digits only, which also keeps quotes and wildcards out of the query.
     static func searchWords(in text: String) -> [String] {
         text.uppercased()
