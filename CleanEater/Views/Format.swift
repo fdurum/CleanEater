@@ -43,6 +43,32 @@ enum Format {
         }
     }
 
+    /// "2 years, 1 month", "5 months", "less than a month".
+    static func duration(since start: Date, until end: Date = Date()) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: start, to: end)
+        let years = max(parts.year ?? 0, 0)
+        let months = max(parts.month ?? 0, 0)
+        let text = [
+            years > 0 ? "\(years) year\(years == 1 ? "" : "s")" : nil,
+            months > 0 ? "\(months) month\(months == 1 ? "" : "s")" : nil,
+        ].compactMap { $0 }
+        return text.isEmpty ? "less than a month" : text.joined(separator: ", ")
+    }
+
+    /// "November 2024"
+    static func monthAndYear(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: date)
+    }
+
+    /// "Clean for 2 years, 1 month — no violations since November 2024"
+    static func cleanStreak(_ inspections: InspectionSummary) -> String? {
+        guard let since = inspections.cleanSince else { return nil }
+        let qualifier = inspections.lastViolationOnRecord == nil ? "no violations on record since" : "no violations since"
+        return "Clean for \(duration(since: since)) \u{2014} \(qualifier) \(monthAndYear(since))"
+    }
+
     static func date(_ date: Date) -> String {
         date.formatted(date: .abbreviated, time: .omitted)
     }

@@ -5,8 +5,8 @@ import Foundation
 ///
 ///     Cantinetta — Italian · $$$ · 4.3★ (596)
 ///     3650 Wallingford Ave N, Seattle
-///     Clean: no violations in 1 inspection over the past year
-///     Google Maps: https://maps.google.com/?cid=11791213424388461949
+///     Clean for 2 years, 1 month — no violations since November 2024
+///     Google Review: https://maps.google.com/?cid=11791213424388461949
 ///     Inspection report: https://experience.arcgis.com/…
 /// What the Share menu and Copy hand over: a rich version for Mail, Notes and other
 /// rich-text apps, with the links behind words, and a plain version with full URLs for
@@ -46,9 +46,10 @@ enum ShareText {
                 .map { "<a href=\"\(escape($0.url.absoluteString))\">\(escape($0.title))</a>" }
                 .joined(separator: " \u{00B7} ")
             let lines = [heading] + entry.lines.map(escape) + (links.isEmpty ? [] : [links])
-            return "<p>" + lines.joined(separator: "<br>") + "</p>"
+            return lines.joined(separator: "<br>")
         }
-        .joined(separator: "\n")
+        // Blank lines rather than paragraphs: Notes drops paragraph spacing.
+        .joined(separator: "<br><br>\n")
         return """
         <html><head><meta charset="utf-8"></head>\
         <body style="font-family: -apple-system, 'Helvetica Neue', sans-serif">\(body)</body></html>
@@ -82,7 +83,7 @@ enum ShareText {
             lines = [restaurant.displayAddress].compactMap { $0 }
                 + [ShareText.record(restaurant.inspections, lookbackYears: lookbackYears)]
             links = [
-                ExternalLinks.googleMaps(for: restaurant).map { ("Google Maps", $0) },
+                ExternalLinks.googleMaps(for: restaurant).map { ("Google Review", $0) },
                 ExternalLinks.kingCountyReport(for: restaurant).map { ("Inspection report", $0) },
             ].compactMap { $0 }
         }
@@ -95,7 +96,7 @@ enum ShareText {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
-    /// "Clean: no violations in 2 inspections over the past year"
+    /// "Clean for 2 years, 1 month — no violations since November 2024", or the violations.
     fileprivate static func record(_ inspections: InspectionSummary, lookbackYears: Int) -> String {
         let period = lookbackYears == 1 ? "the past year" : "the past \(lookbackYears) years"
         let count = inspections.inspectionCount
@@ -103,8 +104,8 @@ enum ShareText {
         if count == 0 {
             return "Not inspected in \(period)"
         }
-        if inspections.isClean {
-            return "Clean: no violations in \(visits) over \(period)"
+        if let streak = Format.cleanStreak(inspections) {
+            return streak
         }
         let violations = inspections.violationCount
         var text = violations == 0

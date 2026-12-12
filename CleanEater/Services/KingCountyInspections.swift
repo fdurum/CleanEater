@@ -34,6 +34,25 @@ struct KingCountyInspections: Sendable {
         return Dictionary(rows.map { ($0.business_id, $0.first_inspection) }, uniquingKeysWith: min)
     }
 
+    /// Each business's most recent inspection with a violation, at any date. Businesses
+    /// with no violation on record are missing from the result.
+    func lastViolationDates(for businessIDs: [String]) async throws -> [String: Date] {
+        let rows: [LastViolation] = try await fetchInChunks(businessIDs) { list in
+            [
+                URLQueryItem(name: "$select", value: "business_id, max(inspection_date) as last_violation"),
+                URLQueryItem(name: "$where", value: "(violation_type IS NOT NULL OR violation_description IS NOT NULL) AND business_id in (\(list))"),
+                URLQueryItem(name: "$group", value: "business_id"),
+                URLQueryItem(name: "$limit", value: "50000"),
+            ]
+        }
+        return Dictionary(rows.map { ($0.business_id, $0.last_violation) }, uniquingKeysWith: max)
+    }
+
+    private struct LastViolation: Decodable {
+        let business_id: String
+        let last_violation: Date
+    }
+
     private struct FirstInspection: Decodable {
         let business_id: String
         let first_inspection: Date

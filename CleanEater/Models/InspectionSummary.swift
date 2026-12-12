@@ -12,6 +12,8 @@ struct InspectionSummary: Hashable, Codable, Sendable {
     let wasClosed: Bool
     /// The earliest inspection King County has on record, at any date.
     let firstInspectionOnRecord: Date?
+    /// The most recent inspection with a violation, at any date; nil if none on record.
+    let lastViolationOnRecord: Date?
     /// Already being inspected before the window began, so the record covers all of
     /// it rather than just since the business opened.
     let historyCoversWindow: Bool
@@ -25,11 +27,18 @@ struct InspectionSummary: Hashable, Codable, Sendable {
             && mostRecentGrade?.caseInsensitiveCompare("Excellent") == .orderedSame
     }
 
+    /// How long a clean business has gone without a violation: since its last violation,
+    /// or, with none on record, since its first inspection on record. Nil if not clean.
+    var cleanSince: Date? {
+        guard isClean else { return nil }
+        return lastViolationOnRecord ?? firstInspectionOnRecord
+    }
+
     /// For a business not yet looked up.
-    static let empty = InspectionSummary(rows: [], windowStart: .distantPast, firstInspectionOnRecord: nil)
+    static let empty = InspectionSummary(rows: [], windowStart: .distantPast, firstInspectionOnRecord: nil, lastViolationOnRecord: nil)
 
     /// - Parameter rows: This business's rows; any outside the window are ignored.
-    init(rows: [InspectionRow], windowStart: Date, firstInspectionOnRecord: Date?) {
+    init(rows: [InspectionRow], windowStart: Date, firstInspectionOnRecord: Date?, lastViolationOnRecord: Date?) {
         let inWindow = rows.filter { $0.inspectionDate >= windowStart }
         // Group rows into visits by King County's visit ID, falling back to date + type.
         let visits = Set(inWindow.map { row in
@@ -44,6 +53,7 @@ struct InspectionSummary: Hashable, Codable, Sendable {
         mostRecentGrade = mostRecent?.grade
         wasClosed = inWindow.contains(where: \.closedBusiness)
         self.firstInspectionOnRecord = firstInspectionOnRecord
+        self.lastViolationOnRecord = lastViolationOnRecord
         historyCoversWindow = firstInspectionOnRecord.map { $0 <= windowStart } ?? false
     }
 }

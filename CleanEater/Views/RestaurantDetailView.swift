@@ -51,6 +51,11 @@ struct RestaurantDetailView: View {
                     if let priceLevel = restaurant.priceLevel {
                         row("Price", Format.priceDescription(priceLevel))
                     }
+                    if let streak = Format.cleanStreak(restaurant.inspections) {
+                        row("Record", streak)
+                    } else if let date = restaurant.inspections.lastViolationOnRecord {
+                        row("Last violation", Format.date(date))
+                    }
                     row("Inspections", "\(restaurant.inspections.inspectionCount) in the lookback window")
                     row("Violations", "\(restaurant.inspections.violationCount)")
                     if let category = restaurant.riskCategory {
