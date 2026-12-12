@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import MapKit
 import Security
 
@@ -86,4 +87,12 @@ extension MKCoordinateRegion {
         center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
         span: MKCoordinateSpan(latitudeDelta: 0.06, longitudeDelta: 0.09)
     )
+}
+
+/// The general pasteboard.
+enum Clipboard {
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
 }

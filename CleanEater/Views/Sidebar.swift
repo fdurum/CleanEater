@@ -4,12 +4,13 @@ import SwiftUI
 struct Sidebar: View {
     @Bindable var filters: RestaurantFilters
     let pins: PinnedStore
-    @Binding var selection: Restaurant.ID?
-    let unpin: (Restaurant) -> Void
+    @Binding var selection: Set<Restaurant.ID>
+    let setPinned: (Set<Restaurant.ID>, Bool) -> Void
+    let shareText: (Set<Restaurant.ID>) -> String
 
     var body: some View {
         List(selection: $selection) {
-            Section("Pinned") {
+            Section {
                 if pins.restaurants.isEmpty {
                     Text("Select a restaurant and press ⌘D to pin it.")
                         .font(.callout)
@@ -24,8 +25,27 @@ struct Sidebar: View {
                         }
                         .tag(restaurant.id)
                         .contextMenu {
-                            Button("Unpin") { unpin(restaurant) }
+                            // Right-clicking a selected row acts on the whole selection.
+                            let ids = selection.contains(restaurant.id) ? selection : [restaurant.id]
+                            Button("Unpin") { setPinned(ids, false) }
+                            Divider()
+                            ShareLink(item: shareText(ids)) {
+                                Label("Share\u{2026}", systemImage: "square.and.arrow.up")
+                            }
+                            Button("Copy") { Clipboard.copy(shareText(ids)) }
                         }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Pinned")
+                    Spacer()
+                    if !pins.restaurants.isEmpty {
+                        ShareLink(item: shareText(pins.ids)) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Share all pinned restaurants")
                     }
                 }
             }
@@ -57,6 +77,7 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .copyable(selection.isEmpty ? [] : [shareText(selection)])
     }
 
     /// A checkbox binding for whether `value` is in a set.

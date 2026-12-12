@@ -11,7 +11,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.mapPinnedOnly) private var mapPinnedOnly = false
 
     @State private var viewMode: ViewMode = .map
-    @State private var selection: Restaurant.ID?
+    @State private var selection: Set<Restaurant.ID> = []
     @State private var showInspector = false
     @State private var sortOrder: [KeyPathComparator<Restaurant>] = []
     @State private var hasGoogleKey = !GooglePlacesKey.load().isEmpty
@@ -20,7 +20,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(filters: filters, pins: pins, selection: $selection, unpin: pins.toggle)
+            Sidebar(filters: filters, pins: pins, selection: $selection, setPinned: setPinned, shareText: shareText)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
         } detail: {
             content
@@ -34,8 +34,9 @@ struct ContentView: View {
         .navigationTitle("CleanEater")
         .navigationSubtitle(subtitle)
         .onChange(of: selection) { _, newValue in
-            if newValue != nil { showInspector = true }
-            if let pin = pins.restaurants.first(where: { $0.id == newValue }), viewMode == .map {
+            if !newValue.isEmpty { showInspector = true }
+            if newValue.count == 1, viewMode == .map,
+               let pin = pins.restaurants.first(where: { newValue.contains($0.id) }) {
                 showOnMap(pin)
             }
         }
@@ -76,9 +77,26 @@ struct ContentView: View {
         Set(search.restaurants.filter(filters.passesInspectionFilters).map(\.id))
     }
 
-    private var selectedRestaurant: Restaurant? {
-        guard let selection else { return nil }
-        return search.restaurants.first { $0.id == selection } ?? pins.restaurants.first { $0.id == selection }
+    /// The restaurants for some IDs, from the search or the pins, in display order.
+    private func restaurants(_ ids: Set<Restaurant.ID>) -> [Restaurant] {
+        var seen = Set<Restaurant.ID>()
+        return (searchResults + pins.restaurants + search.restaurants).filter { ids.contains($0.id) && seen.insert($0.id).inserted }
+    }
+
+    private var selectedRestaurants: [Restaurant] {
+        restaurants(selection)
+    }
+
+    private func shareText(_ ids: Set<Restaurant.ID>) -> String {
+        ShareText.text(for: restaurants(ids), lookbackYears: lookbackYears)
+    }
+
+    /// The map selects one restaurant at a time.
+    private var mapSelection: Binding<Restaurant.ID?> {
+        Binding(
+            get: { selection.count == 1 ? selection.first : nil },
+            set: { selection = $0.map { [$0] } ?? [] }
+        )
     }
 
     private var subtitle: String {
@@ -87,8 +105,8 @@ struct ContentView: View {
         return "\(shown) shown of \(search.restaurants.count) in this area"
     }
 
-    private func togglePin(_ id: Restaurant.ID) {
-        if let restaurant = search.restaurants.first(where: { $0.id == id }) ?? pins.restaurants.first(where: { $0.id == id }) {
+    private func setPinned(_ ids: Set<Restaurant.ID>, _ pinned: Bool) {
+        for restaurant in restaurants(ids) where pins.isPinned(restaurant.id) != pinned {
             pins.toggle(restaurant)
         }
     }
@@ -110,7 +128,7 @@ struct ContentView: View {
                 restaurants: mapResults,
                 pinnedIDs: pins.ids,
                 search: search,
-                selection: $selection,
+                selection: mapSelection,
                 pinnedOnly: $mapPinnedOnly,
                 cameraPosition: $cameraPosition,
                 visibleRegion: $visibleRegion,
@@ -135,7 +153,8 @@ struct ContentView: View {
                     selection: $selection,
                     sortOrder: $sortOrder,
                     isPinned: pins.isPinned,
-                    togglePin: togglePin
+                    setPinned: setPinned,
+                    shareText: shareText
                 )
             }
         }
@@ -143,12 +162,23 @@ struct ContentView: View {
 
     @ViewBuilder
     private var inspector: some View {
-        if let restaurant = selectedRestaurant {
+        let selected = selectedRestaurants
+        if selected.count == 1, let restaurant = selected.first {
             RestaurantDetailView(
                 restaurant: restaurant,
                 isPinned: pins.isPinned(restaurant.id),
                 togglePin: { pins.toggle(restaurant) }
             )
+        } else if selected.count > 1 {
+            ContentUnavailableView {
+                Label("\(selected.count) Restaurants Selected", systemImage: "fork.knife")
+            } description: {
+                Text(selected.map(\.displayName).joined(separator: "\n"))
+            } actions: {
+                ShareLink(item: shareText(selection), subject: Text(ShareText.subject(for: selected))) {
+                    Label("Share\u{2026}", systemImage: "square.and.arrow.up")
+                }
+            }
         } else {
             ContentUnavailableView("No Selection", systemImage: "fork.knife.circle", description: Text("Select a restaurant to see its record."))
         }
@@ -188,15 +218,22 @@ struct ContentView: View {
             .help("Show results on a map or in a table")
         }
         ToolbarItem {
-            let isPinned = selection.map(pins.isPinned) ?? false
+            let allPinned = !selection.isEmpty && selection.allSatisfy(pins.isPinned)
             Button {
-                if let selection { togglePin(selection) }
+                setPinned(selection, !allPinned)
             } label: {
-                Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin")
+                Label(allPinned ? "Unpin" : "Pin", systemImage: allPinned ? "pin.slash" : "pin")
             }
             .keyboardShortcut("d", modifiers: .command)
-            .disabled(selection == nil)
-            .help(isPinned ? "Unpin this restaurant (⌘D)" : "Pin this restaurant (⌘D)")
+            .disabled(selection.isEmpty)
+            .help(allPinned ? "Unpin the selected restaurants (⌘D)" : "Pin the selected restaurants (⌘D)")
+        }
+        ToolbarItem {
+            ShareLink(item: shareText(selection), subject: Text(ShareText.subject(for: selectedRestaurants))) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .disabled(selection.isEmpty)
+            .help("Share the selected restaurants")
         }
         ToolbarItem {
             Button {

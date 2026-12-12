@@ -3,10 +3,11 @@ import SwiftUI
 /// Restaurants as a sortable table.
 struct RestaurantTable: View {
     let restaurants: [Restaurant]
-    @Binding var selection: Restaurant.ID?
+    @Binding var selection: Set<Restaurant.ID>
     @Binding var sortOrder: [KeyPathComparator<Restaurant>]
     let isPinned: (Restaurant.ID) -> Bool
-    let togglePin: (Restaurant.ID) -> Void
+    let setPinned: (Set<Restaurant.ID>, Bool) -> Void
+    let shareText: (Set<Restaurant.ID>) -> String
 
     var body: some View {
         Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
@@ -62,10 +63,17 @@ struct RestaurantTable: View {
             .width(150)
         }
         .contextMenu(forSelectionType: Restaurant.ID.self) { ids in
-            if let id = ids.first, ids.count == 1 {
-                Button(isPinned(id) ? "Unpin" : "Pin") { togglePin(id) }
+            if !ids.isEmpty {
+                let allPinned = ids.allSatisfy(isPinned)
+                Button(allPinned ? "Unpin" : "Pin") { setPinned(ids, !allPinned) }
+                Divider()
+                ShareLink(item: shareText(ids)) {
+                    Label("Share\u{2026}", systemImage: "square.and.arrow.up")
+                }
+                Button("Copy") { Clipboard.copy(shareText(ids)) }
             }
         }
+        .copyable(selection.isEmpty ? [] : [shareText(selection)])
     }
 
     private func optionalText(_ text: String?) -> some View {
