@@ -15,6 +15,11 @@ struct ContentView: View {
     @State private var viewMode: ViewMode = .map
     /// The toolbar search field: narrows what's shown as you type.
     @State private var nameQuery = ""
+    /// What Return in the search field asked Google about ("pho"), while the field still says it.
+    @State private var servingQuery: String?
+    /// The restaurants Google says serve `servingQuery` in the area searched.
+    @State private var servingIDs: Set<Restaurant.ID> = []
+    @State private var isSearchingGoogle = false
     @State private var selection: Set<Restaurant.ID> = []
     @State private var showInspector = false
     @State private var sortOrder: [KeyPathComparator<Restaurant>] = []
@@ -45,7 +50,18 @@ struct ContentView: View {
             }
             .toolbar { toolbar }
         }
-        .searchable(text: $nameQuery, placement: .toolbar, prompt: "Restaurant Name")
+        .searchable(text: $nameQuery, placement: .toolbar, prompt: "Name or Cuisine")
+        .searchSuggestions { searchSuggestions }
+        .onSubmit(of: .search) { findPlacesServing() }
+        .onChange(of: nameQuery) { _, newValue in
+            if let servingQuery, newValue.trimmingCharacters(in: .whitespaces).lowercased() != servingQuery.lowercased() {
+                self.servingQuery = nil
+                servingIDs = []
+            }
+        }
+        .task(id: ServingSearch(query: servingQuery, bounds: servingBounds, keyRevision: googleKeyRevision)) {
+            await runServingSearch()
+        }
         .navigationTitle("CleanEater")
         .navigationSubtitle(subtitle(results))
         .onChange(of: selection) { _, newValue in
@@ -86,14 +102,25 @@ struct ContentView: View {
         let candidates: [Restaurant]
         switch source {
         case .pinned:
-            return pins.restaurants.filter(matchesName)
+            return pins.restaurants.filter(matchesPinnedSearch)
         case .county:
             candidates = store.restaurants
         case .area:
             guard let bounds = visibleRegion?.bounds else { return [] }
             candidates = store.restaurants.filter { bounds.contains($0.coordinate) }
         }
-        return candidates.filter { (pins.isPinned($0.id) || filters.passes($0)) && matchesName($0) }
+        return candidates.filter { (pins.isPinned($0.id) || filters.passes($0)) && matchesSearch($0) }
+    }
+
+    /// The search field: a name match, or one Google says serves what was searched for.
+    private func matchesSearch(_ restaurant: Restaurant) -> Bool {
+        matchesName(restaurant) || servingIDs.contains(restaurant.id)
+    }
+
+    /// Why a restaurant is shown, when the search field is in use.
+    private func matchReason(_ restaurant: Restaurant) -> String? {
+        guard servingQuery != nil else { return nil }
+        return matchesName(restaurant) ? "Name" : servingIDs.contains(restaurant.id) ? "Google" : nil
     }
 
     /// The map: the results plus every pin wherever it is, at most `maxMarkers`, pins and
@@ -102,7 +129,7 @@ struct ContentView: View {
         var all = results
         if source != .pinned {
             let shown = Set(results.map(\.id))
-            all += pins.restaurants.filter { !shown.contains($0.id) && matchesName($0) }
+            all += pins.restaurants.filter { !shown.contains($0.id) && matchesSearch($0) }
         }
         guard all.count > Self.maxMarkers else { return (all, all.count) }
         let ranked = all.sorted { a, b in
@@ -123,6 +150,57 @@ struct ContentView: View {
             .flatMap(KingCountyBusinessMap.searchWords(in:))
             .joined(separator: " ")
         return words.allSatisfy(names.contains)
+    }
+
+    /// Pins are searched by name and by the cuisine Google already gave them, which is free.
+    private func matchesPinnedSearch(_ restaurant: Restaurant) -> Bool {
+        guard let servingQuery else { return matchesName(restaurant) }
+        return matchesName(restaurant)
+            || restaurant.matchedGoogle?.cuisine?.localizedCaseInsensitiveContains(servingQuery) == true
+    }
+
+    /// Where Google is asked: the visible map area, or all of King County. At most 60
+    /// places come back, so a county-wide search of a common cuisine is incomplete.
+    private var servingBounds: GeoBounds? {
+        switch source {
+        case .pinned: return nil
+        case .county: return .kingCounty
+        case .area: return visibleRegion?.bounds
+        }
+    }
+
+    /// Return in the search field.
+    private func findPlacesServing() {
+        let query = nameQuery.trimmingCharacters(in: .whitespaces)
+        guard query.count >= 2 else { return }
+        servingQuery = query
+    }
+
+    /// Re-run when the query, the area or the key changes; panning with a search active
+    /// asks Google again (up to three requests), except for areas already searched.
+    private func runServingSearch() async {
+        guard let query = servingQuery, let bounds = servingBounds, hasGoogleKey else {
+            servingIDs = []
+            return
+        }
+        isSearchingGoogle = true
+        defer { isSearchingGoogle = false }
+        if let ids = await store.restaurants(serving: query, in: bounds, apiKey: GooglePlacesKey.load()) {
+            servingIDs = ids
+        }
+    }
+
+    @ViewBuilder
+    private var searchSuggestions: some View {
+        let query = nameQuery.trimmingCharacters(in: .whitespaces)
+        if query.count >= 2, servingQuery == nil, source != .pinned {
+            Button {
+                findPlacesServing()
+            } label: {
+                Label("Find Places Serving \u{201c}\(query)\u{201d}", systemImage: "fork.knife")
+            }
+            .disabled(!hasGoogleKey)
+        }
     }
 
     /// Google is only asked about clean restaurants in the visible map area, plus whatever
@@ -172,6 +250,12 @@ struct ContentView: View {
             count = "\(results.count) in King County"
         case .area:
             count = "\(results.count) on the map"
+        }
+        var count = count
+        if let servingQuery {
+            count += isSearchingGoogle
+                ? " \u{00b7} asking Google about \u{201c}\(servingQuery)\u{201d}\u{2026}"
+                : " \u{00b7} named or serving \u{201c}\(servingQuery)\u{201d}"
         }
         guard let updated = store.dataUpdated else { return count }
         let age = updated.formatted(.relative(presentation: .named))
@@ -283,7 +367,8 @@ struct ContentView: View {
             isPinned: pins.isPinned,
             setPinned: setPinned,
             share: share,
-            showOnMap: showOnMap
+            showOnMap: showOnMap,
+            matchReason: matchReason
         )
     }
 
@@ -312,10 +397,13 @@ struct ContentView: View {
     }
 
     private var emptyDescription: String {
+        if servingQuery != nil {
+            return "Nothing here that passes the filters is named or, according to Google, serves \u{201c}\(nameQuery)\u{201d}. Try moving the map or loosening the filters."
+        }
         if !nameQuery.trimmingCharacters(in: .whitespaces).isEmpty {
             return source == .county
                 ? "No King County business matching the filters has \u{201c}\(nameQuery)\u{201d} in its name. It may be registered under another name, such as its owner\u{2019}s company."
-                : "Nothing here matches \u{201c}\(nameQuery)\u{201d}. Choose All of King County in the sidebar to look everywhere."
+                : "No name here matches \u{201c}\(nameQuery)\u{201d}. Press Return to ask Google which places serve it, or choose All of King County to search names everywhere."
         }
         if source == .pinned { return "No pinned restaurant matches." }
         return "Nothing here passes the filters for the last \(lookbackYears) year\(lookbackYears == 1 ? "" : "s"). Loosen them in the sidebar, or move the map."
@@ -390,6 +478,12 @@ struct ContentView: View {
             .keyboardShortcut("i", modifiers: [.command, .option])
             .help("Show or hide the restaurant details (⌥⌘I)")
         }
+    }
+
+    private struct ServingSearch: Equatable {
+        let query: String?
+        let bounds: GeoBounds?
+        let keyRevision: String
     }
 
     private struct GoogleLookup: Equatable {

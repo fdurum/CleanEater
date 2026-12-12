@@ -29,3 +29,8 @@ extension GeoBounds {
             && (minLongitude...maxLongitude).contains(coordinate.longitude)
     }
 }
+
+extension GeoBounds {
+    /// Roughly King County, for searches that cover all of it.
+    static let kingCounty = GeoBounds(minLatitude: 47.08, minLongitude: -122.54, maxLatitude: 47.78, maxLongitude: -121.06)
+}

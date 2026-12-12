@@ -10,6 +10,8 @@ struct RestaurantTable: View {
     let share: (Set<Restaurant.ID>) -> SharedRestaurants
     /// Double-clicking a row, or "Show on Map".
     let showOnMap: (Restaurant.ID) -> Void
+    /// Why a row matched the search field ("Name" or "Google"), when that's worth saying.
+    var matchReason: (Restaurant) -> String? = { _ in nil }
 
     var body: some View {
         Table(restaurants.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
@@ -21,6 +23,14 @@ struct RestaurantTable: View {
                             .font(.caption)
                             .foregroundStyle(.yellow)
                             .accessibilityLabel("Pinned")
+                    }
+                    if let reason = matchReason(restaurant) {
+                        Text(reason)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                            .background(.quaternary, in: Capsule())
+                            .help(reason == "Name" ? "Its name matches the search" : "Google says it serves what you searched for")
                     }
                 }
             }

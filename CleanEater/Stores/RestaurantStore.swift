@@ -27,6 +27,7 @@ final class RestaurantStore {
     @ObservationIgnored private var googleDetails: [Restaurant.ID: GoogleDetails] = [:]
     @ObservationIgnored private var indexByID: [Restaurant.ID: Int] = [:]
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var cuisineSearches: [String: Set<Restaurant.ID>] = [:]
     @ObservationIgnored private let fileURL: URL?
 
     /// Check King County for new data this often.
@@ -127,6 +128,60 @@ final class RestaurantStore {
             }
         }
         googleErrorMessage = error.map { "Google details unavailable \u{2014} \($0.localizedDescription)" }
+    }
+
+    /// The King County restaurants Google says serve something ("pho") in an area. Their
+    /// Google details are filled in along the way, so they aren't looked up again.
+    /// Searches are remembered for this session, so panning back costs nothing.
+    func restaurants(serving query: String, in bounds: GeoBounds, apiKey: String) async -> Set<Restaurant.ID>? {
+        guard !apiKey.isEmpty else { return nil }
+        let key = Self.cuisineSearchKey(query, bounds)
+        if let cached = cuisineSearches[key] { return cached }
+        let found: [GooglePlaces.FoundPlace]
+        do {
+            found = try await GooglePlaces(apiKey: apiKey).places(serving: query, in: bounds)
+            googleErrorMessage = nil
+        } catch {
+            googleErrorMessage = "Google search unavailable \u{2014} \(error.localizedDescription)"
+            return nil
+        }
+
+        var ids = Set<Restaurant.ID>()
+        for place in found {
+            guard let index = Self.match(place, among: restaurants, others: found) else { continue }
+            ids.insert(restaurants[index].id)
+            if restaurants[index].matchedGoogle == nil {
+                restaurants[index].google = place.details
+                googleDetails[restaurants[index].id] = place.details
+                await GoogleDetailsCache.shared.store(place.details, for: restaurants[index].id)
+            }
+        }
+        cuisineSearches[key] = ids
+        revision += 1
+        return ids
+    }
+
+    /// The King County business a Google place is: one nearby with a plausibly matching
+    /// name, or else the only one at the same street address that isn't another place Google found.
+    private static func match(_ place: GooglePlaces.FoundPlace, among restaurants: [Restaurant], others: [GooglePlaces.FoundPlace]) -> Int? {
+        let nearby = restaurants.indices.filter { restaurants[$0].coordinate.distance(to: place.coordinate) <= 150 }
+        if let index = nearby.first(where: { BusinessName.plausiblySame(kingCounty: restaurants[$0].name, google: place.name) }) {
+            return index
+        }
+        let sameStreet = nearby.filter { index in
+            let restaurant = restaurants[index]
+            return BusinessName.sameStreet(kingCounty: restaurant.address, google: place.address)
+                && !others.contains { $0.name != place.name && BusinessName.plausiblySame(kingCounty: restaurant.name, google: $0.name) }
+        }
+        if sameStreet.count == 1 { return sameStreet[0] }
+        let sameSuite = sameStreet.filter { BusinessName.sameSuite(kingCounty: restaurants[$0].address, google: place.address) == true }
+        return sameSuite.count == 1 ? sameSuite[0] : nil
+    }
+
+    /// Rounded so that a tiny nudge of the map reuses the last search.
+    private static func cuisineSearchKey(_ query: String, _ bounds: GeoBounds) -> String {
+        let r = { (value: Double) in (value * 200).rounded() / 200 }
+        return "\(query.lowercased())|\(r(bounds.minLatitude)),\(r(bounds.minLongitude)),\(r(bounds.maxLatitude)),\(r(bounds.maxLongitude))"
     }
 
     private func rebuild() {

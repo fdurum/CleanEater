@@ -73,6 +73,45 @@ struct GooglePlaces: Sendable {
         }
     }
 
+    /// A place Google found for a cuisine or dish search, with its details.
+    struct FoundPlace: Sendable {
+        let coordinate: Coordinate
+        let name: String
+        let address: String?
+        let details: GoogleDetails
+    }
+
+    /// Places Google says serve something ("pho", "thai") inside an area: up to three
+    /// pages of 20, so at most 60 places and three requests.
+    func places(serving query: String, in bounds: GeoBounds) async throws -> [FoundPlace] {
+        var found: [FoundPlace] = []
+        var pageToken: String?
+        for _ in 0..<3 {
+            let body = AreaSearchRequest(
+                textQuery: query,
+                pageSize: 20,
+                pageToken: pageToken,
+                locationRestriction: .init(rectangle: .init(
+                    low: .init(latitude: bounds.minLatitude, longitude: bounds.minLongitude),
+                    high: .init(latitude: bounds.maxLatitude, longitude: bounds.maxLongitude)
+                ))
+            )
+            let response = try await send(body, fieldMask: Self.fieldMask + ",nextPageToken")
+            for place in response.places ?? [] where place.isFoodOrDrink {
+                guard let location = place.location, let name = place.displayName?.text else { continue }
+                found.append(FoundPlace(
+                    coordinate: Coordinate(latitude: location.latitude, longitude: location.longitude),
+                    name: name,
+                    address: place.formattedAddress,
+                    details: details(from: place)
+                ))
+            }
+            guard let next = response.nextPageToken, !next.isEmpty else { break }
+            pageToken = next
+        }
+        return found
+    }
+
     private func fetchDetails(for restaurant: Restaurant) async throws -> GoogleDetails {
         let byNameSearch = try await search("\(restaurant.publicName), \(restaurant.searchLocation)", near: restaurant)
         if let place = byNameSearch.first(where: { place in
@@ -124,11 +163,18 @@ struct GooglePlaces: Sendable {
                 radius: 500
             ))
         )
+        return (try await send(body, fieldMask: Self.fieldMask).places ?? []).filter { place in
+            guard let location = place.location else { return false }
+            return restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
+        }
+    }
+
+    private func send(_ body: some Encodable, fieldMask: String) async throws -> SearchResponse {
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "X-Goog-Api-Key")
-        request.setValue(Self.fieldMask, forHTTPHeaderField: "X-Goog-FieldMask")
+        request.setValue(fieldMask, forHTTPHeaderField: "X-Goog-FieldMask")
         request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await session.data(for: request)
@@ -137,10 +183,7 @@ struct GooglePlaces: Sendable {
             let message = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error.message
             throw GooglePlacesError(statusCode: statusCode, message: message)
         }
-        return (try JSONDecoder().decode(SearchResponse.self, from: data).places ?? []).filter { place in
-            guard let location = place.location else { return false }
-            return restaurant.coordinate.distance(to: Coordinate(latitude: location.latitude, longitude: location.longitude)) <= Self.maxMatchDistance
-        }
+        return try JSONDecoder().decode(SearchResponse.self, from: data)
     }
 
     private func details(from place: SearchResponse.Place) -> GoogleDetails {
@@ -177,8 +220,19 @@ struct GooglePlaces: Sendable {
         struct LatLng: Encodable { let latitude: Double; let longitude: Double }
     }
 
+    private struct AreaSearchRequest: Encodable {
+        let textQuery: String
+        let pageSize: Int
+        let pageToken: String?
+        let locationRestriction: Restriction
+
+        struct Restriction: Encodable { let rectangle: Rectangle }
+        struct Rectangle: Encodable { let low: SearchRequest.LatLng; let high: SearchRequest.LatLng }
+    }
+
     private struct SearchResponse: Decodable {
         let places: [Place]?
+        let nextPageToken: String?
 
         struct Place: Decodable {
             let location: LatLng?
