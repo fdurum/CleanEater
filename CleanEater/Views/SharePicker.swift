@@ -49,8 +49,8 @@ extension SharedRestaurants {
     }
 }
 
-/// The standard Mac share menu. Every service gets the plain text with full URLs, except
-/// Mail, which gets the rich version with the links behind words and a subject line.
+/// The standard Mac share menu. Mail and Notes get the rich version, with the links behind
+/// words (and Mail a subject line); every other service gets the plain text with full URLs.
 @MainActor
 final class SharePicker: NSObject, NSSharingServicePickerDelegate {
     /// Keeps the picker's delegate alive while the menu is open and a service runs.
@@ -82,18 +82,39 @@ final class SharePicker: NSObject, NSSharingServicePickerDelegate {
         sharingServicesForItems items: [Any],
         proposedSharingServices proposedServices: [NSSharingService]
     ) -> [NSSharingService] {
-        guard let mail = NSSharingService(named: .composeEmail), let rich = content.attributedText else {
-            return proposedServices
-        }
+        guard let rich = content.attributedText else { return proposedServices }
+        let mail = NSSharingService(named: .composeEmail)
         let subject = content.subject
         return proposedServices.map { service in
-            guard service.title == mail.title else { return service }
-            return NSSharingService(title: service.title, image: service.image, alternateImage: service.alternateImage) {
-                mail.subject = subject
-                mail.perform(withItems: [rich])
+            if let mail, service.title == mail.title {
+                return wrapping(service) {
+                    mail.subject = subject
+                    mail.perform(withItems: [rich])
+                }
             }
+            if Self.notesTitles.contains(service.title), service.canPerform(withItems: [rich]) {
+                return wrapping(service) {
+                    service.perform(withItems: [rich])
+                }
+            }
+            return service
         }
     }
+
+    /// The same menu item as `service`, doing `perform` instead.
+    private func wrapping(_ service: NSSharingService, perform: @escaping () -> Void) -> NSSharingService {
+        NSSharingService(title: service.title, image: service.image, alternateImage: service.alternateImage, handler: perform)
+    }
+
+    /// AppKit has no name for the Notes share option, so it's recognised by its title:
+    /// the Notes app's name in the user's language, or "Notes".
+    private static let notesTitles: Set<String> = {
+        var titles: Set<String> = ["Notes"]
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Notes") {
+            titles.insert(FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
+        }
+        return titles
+    }()
 }
 
 /// A button that opens the share menu beneath itself.
