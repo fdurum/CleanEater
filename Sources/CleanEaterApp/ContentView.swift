@@ -128,6 +128,9 @@ struct ContentView: View {
             .task(id: lookbackYears) {
                 await pinnedStore.refresh(lookbackYears: lookbackYears)
             }
+            .task(id: CuisineLoadKey(ids: pinnedStore.pinned.map(\.id), keyRevision: googlePlacesKeyRevision)) {
+                await pinnedStore.loadCuisines(apiKey: GooglePlacesKey.load())
+            }
             .onChange(of: googlePlacesKeyRevision) {
                 hasGooglePlacesKey = !GooglePlacesKey.load().isEmpty
             }

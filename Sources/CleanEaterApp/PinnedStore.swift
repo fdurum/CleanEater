@@ -10,6 +10,8 @@ final class PinnedStore: ObservableObject {
     @Published private(set) var isRefreshing = false
 
     private(set) var pinnedIDs: Set<String> = []
+    /// Pins whose cuisine has already been asked for this session.
+    private var cuisineRequested: Set<String> = []
 
     private let fileURL: URL? = {
         guard let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -83,6 +85,48 @@ final class PinnedStore: ObservableObject {
             updated.cuisine = pin.cuisine
             return updated
         })
+    }
+
+    /// Looks up cuisine with Google Places for pins that don't have one yet, a few at a
+    /// time. Cached answers (30 days) come back without a request.
+    func loadCuisines(apiKey: String) async {
+        guard !apiKey.isEmpty else { return }
+        let targets = pinned.filter { $0.cuisine == nil && !cuisineRequested.contains($0.id) }
+        guard !targets.isEmpty else { return }
+        let service = GooglePlacesCuisineService(apiKey: apiKey)
+
+        await withTaskGroup(of: (String, String?, Bool).self) { group in
+            var nextIndex = 0
+            while nextIndex < targets.count {
+                // Keep at most 6 requests in flight.
+                if nextIndex >= 6, let (id, cuisine, succeeded) = await group.next() {
+                    apply(id: id, cuisine: cuisine, succeeded: succeeded)
+                }
+                if Task.isCancelled { break }
+                let target = targets[nextIndex]
+                nextIndex += 1
+                group.addTask { await Self.lookUpCuisine(target, with: service) }
+            }
+            for await (id, cuisine, succeeded) in group {
+                apply(id: id, cuisine: cuisine, succeeded: succeeded)
+            }
+        }
+    }
+
+    private func apply(id: String, cuisine: String?, succeeded: Bool) {
+        if succeeded { cuisineRequested.insert(id) }
+        guard let cuisine, let index = pinned.firstIndex(where: { $0.id == id }) else { return }
+        var updated = pinned
+        updated[index].cuisine = cuisine
+        setPinned(updated)
+    }
+
+    nonisolated private static func lookUpCuisine(_ target: CleanRestaurantResult, with service: GooglePlacesCuisineService) async -> (String, String?, Bool) {
+        do {
+            return (target.id, try await service.cuisine(for: target), true)
+        } catch {
+            return (target.id, nil, false)
+        }
     }
 
     private func setPinned(_ newValue: [CleanRestaurantResult], save: Bool = true) {
