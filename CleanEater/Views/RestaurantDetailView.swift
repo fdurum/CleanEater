@@ -70,9 +70,6 @@ struct RestaurantDetailView: View {
                     if let date = restaurant.inspections.firstInspectionOnRecord {
                         row("First inspection on record", Format.date(date))
                     }
-                    if !restaurant.inspections.historyCoversWindow {
-                        row("History", "Shorter than the lookback window — likely a newer business")
-                    }
                     if restaurant.inspections.wasClosed {
                         row("Closed by health department", "Yes, within the lookback window")
                     }

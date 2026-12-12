@@ -2,7 +2,7 @@ import MapKit
 import SwiftUI
 
 /// Restaurants on a map, with "Search This Area" for the visible region. Markers are
-/// green for clean and orange for violations; pinned ones show a pin.
+/// green for clean, blue for Excellent but not clean, orange otherwise; pinned ones show a pin.
 struct RestaurantMapView: View {
     let restaurants: [Restaurant]
     let pinnedIDs: Set<Restaurant.ID>
@@ -19,11 +19,10 @@ struct RestaurantMapView: View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition, selection: $selection) {
                 ForEach(restaurants) { restaurant in
-                    let isClean = restaurant.inspections.isClean
-                    let symbol = pinnedIDs.contains(restaurant.id) ? "pin.fill"
-                        : isClean ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
+                    let standing = restaurant.inspections.standing
+                    let symbol = pinnedIDs.contains(restaurant.id) ? "pin.fill" : StatusBadge.symbol(standing)
                     Marker(restaurant.displayName, systemImage: symbol, coordinate: restaurant.coordinate.clLocationCoordinate)
-                        .tint(isClean ? Color.green : Color.orange)
+                        .tint(StatusBadge.color(standing))
                         .tag(restaurant.id)
                 }
             }

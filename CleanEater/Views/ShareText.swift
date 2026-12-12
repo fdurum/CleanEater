@@ -98,22 +98,23 @@ enum ShareText {
 
     /// "Clean for 1 year, 5 months — every inspection since June 2025", or the violations.
     fileprivate static func record(_ inspections: InspectionSummary, lookbackYears: Int) -> String {
-        let period = lookbackYears == 1 ? "the past year" : "the past \(lookbackYears) years"
-        let count = inspections.inspectionCount
-        let visits = "\(count) inspection\(count == 1 ? "" : "s")"
-        if count == 0 {
-            return "Not inspected in \(period)"
-        }
         if let streak = Format.cleanStreak(inspections) {
+            // Graded below Excellent despite no recent violations: say so.
+            if !inspections.isExcellent, let grade = inspections.mostRecentGrade {
+                return streak + "; graded \(grade)"
+            }
             return streak
         }
-        let violations = inspections.violationCount
-        var text = violations == 0
-            ? "No violations in \(visits) over \(period), but not graded Excellent"
-            : "\(violations) violation\(violations == 1 ? "" : "s") in \(visits) over \(period)"
+        guard let latest = inspections.mostRecentInspectionDate else { return "No inspections on record" }
+        let period = lookbackYears == 1 ? "the past year" : "the past \(lookbackYears) years"
+        let count = inspections.inspectionCount
+        var text = count == 0
+            ? "Violations at its last inspection, in \(Format.monthAndYear(latest))"
+            : "\(inspections.violationCount) violation\(inspections.violationCount == 1 ? "" : "s") in \(count) inspection\(count == 1 ? "" : "s") over \(period)"
         if inspections.wasClosed {
             text += "; closed by the health department"
         }
         return text
     }
+
 }

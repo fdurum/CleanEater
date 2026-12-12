@@ -5,12 +5,10 @@ import Observation
 @MainActor
 @Observable
 final class RestaurantFilters {
-    /// Off: only restaurants meeting the clean bar.
-    var showAll: Bool { didSet { defaults.set(showAll, forKey: Keys.showAll) } }
+    /// Clean only, Excellent (which includes clean), or everything.
+    var show: Show { didSet { defaults.set(show.rawValue, forKey: Keys.show) } }
     /// 1 (lowest risk) to 3.
     var riskCategories: Set<Int> { didSet { defaults.set(Self.encode(riskCategories), forKey: Keys.riskCategories) } }
-    /// Hide businesses first inspected after the lookback window began.
-    var requireFullHistory: Bool { didSet { defaults.set(requireFullHistory, forKey: Keys.requireFullHistory) } }
     /// Minimum Google rating; 0 means any.
     var minimumRating: Double { didSet { defaults.set(minimumRating, forKey: Keys.minimumRating) } }
     /// Google price levels 1 ($) to 4 ($$$$); free counts as 1.
@@ -24,18 +22,30 @@ final class RestaurantFilters {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        showAll = defaults.bool(forKey: Keys.showAll)
+        // Before the three-way choice, a "show all" checkbox; otherwise clean only.
+        show = defaults.string(forKey: Keys.show).flatMap(Show.init(rawValue:))
+            ?? (defaults.bool(forKey: Keys.showAll) ? .all : .clean)
         riskCategories = Self.decode(defaults.string(forKey: Keys.riskCategories)) ?? Self.allRiskCategories
-        requireFullHistory = defaults.object(forKey: Keys.requireFullHistory) as? Bool ?? true
         minimumRating = defaults.double(forKey: Keys.minimumRating)
         priceLevels = Self.decode(defaults.string(forKey: Keys.priceLevels)) ?? Self.allPriceLevels
     }
 
-    /// Everything King County tells us: clean bar, risk category, history.
+    /// Everything King County tells us: clean or Excellent, and risk category.
     func passesInspectionFilters(_ restaurant: Restaurant) -> Bool {
-        (showAll || restaurant.inspections.isClean)
+        let standingOK: Bool
+        switch show {
+        case .clean: standingOK = restaurant.inspections.standing == .clean
+        case .excellent: standingOK = restaurant.inspections.standing <= .excellent
+        case .all: standingOK = true
+        }
+        return standingOK
             && (restaurant.riskCategory.map(riskCategories.contains) ?? (riskCategories == Self.allRiskCategories))
-            && (!requireFullHistory || restaurant.inspections.historyCoversWindow)
+    }
+
+    enum Show: String, CaseIterable, Identifiable, Sendable {
+        case clean, excellent, all
+
+        var id: Self { self }
     }
 
     /// Rating and price, which only arrive from Google after the search. With a minimum
@@ -60,9 +70,10 @@ final class RestaurantFilters {
     }
 
     private enum Keys {
+        static let show = "show"
+        /// The old "show all" checkbox, read once to carry the choice over.
         static let showAll = "showAllResults"
         static let riskCategories = "riskCategories"
-        static let requireFullHistory = "requireFullHistory"
         static let minimumRating = "minimumRating"
         static let priceLevels = "priceLevels"
     }

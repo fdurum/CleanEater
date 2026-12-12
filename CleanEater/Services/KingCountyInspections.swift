@@ -26,15 +26,15 @@ struct KingCountyInspections: Sendable {
     func history(for businessIDs: [String]) async throws -> [String: InspectionHistory] {
         let rows: [Visit] = try await fetchInChunks(businessIDs) { list in
             [
-                URLQueryItem(name: "$select", value: "business_id, inspection_date, count(violation_type) as violations, count(violation_description) as descriptions"),
+                URLQueryItem(name: "$select", value: "business_id, inspection_date, grade, count(violation_type) as violations, count(violation_description) as descriptions"),
                 URLQueryItem(name: "$where", value: "business_id in (\(list))"),
-                URLQueryItem(name: "$group", value: "business_id, inspection_date"),
+                URLQueryItem(name: "$group", value: "business_id, inspection_date, grade"),
                 URLQueryItem(name: "$limit", value: "50000"),
             ]
         }
         return Dictionary(grouping: rows, by: \.business_id).mapValues { visits in
             InspectionHistory(visits: visits.map {
-                (date: $0.inspection_date, violations: max(Int($0.violations) ?? 0, Int($0.descriptions) ?? 0))
+                (date: $0.inspection_date, violations: max(Int($0.violations) ?? 0, Int($0.descriptions) ?? 0), grade: $0.grade)
             })
         }
     }
@@ -43,6 +43,7 @@ struct KingCountyInspections: Sendable {
     private struct Visit: Decodable {
         let business_id: String
         let inspection_date: Date
+        let grade: String?
         let violations: String
         let descriptions: String
     }

@@ -35,7 +35,7 @@ struct RestaurantTable: View {
                 StatusBadge(inspections: restaurant.inspections)
             }
             TableColumn("Clean For", value: \.sortCleanFor) { restaurant in
-                if let since = restaurant.inspections.cleanSince {
+                if let since = restaurant.inspections.cleanRunStart {
                     Text(Format.duration(since: since))
                         .help(Format.cleanStreak(restaurant.inspections) ?? "")
                 } else {
@@ -106,10 +106,11 @@ private extension Restaurant {
     var sortCuisine: String { cuisine ?? "\u{FFFF}" }
     var sortAddress: String { address ?? "" }
     /// Clean first, then by number of violations.
-    var sortStatus: Int { inspections.isClean ? 0 : 1 + inspections.violationCount }
+    /// Clean, then Excellent, then the rest by violations, fewest first.
+    var sortStatus: Int { inspections.standing == .other ? 2 + inspections.violationCount : inspections.standing.rawValue }
     var sortRisk: Int { riskCategory ?? 0 }
-    /// Seconds clean; restaurants that aren't clean sort below every clean one.
-    var sortCleanFor: Double { inspections.cleanSince.map { -$0.timeIntervalSinceNow } ?? -1 }
+    /// Seconds without a violation; restaurants with no clean age sort below the rest.
+    var sortCleanFor: Double { inspections.cleanRunStart.map { -$0.timeIntervalSinceNow } ?? -1 }
     var sortRating: Double { rating ?? -1 }
     var sortPrice: Int { priceLevel ?? -1 }
 }

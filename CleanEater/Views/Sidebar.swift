@@ -27,10 +27,14 @@ struct Sidebar: View {
 
             Group {
                 Section("Inspections") {
-                    Toggle("Clean only", isOn: Binding(get: { !filters.showAll }, set: { filters.showAll = !$0 }))
-                        .help("Zero violations, never closed, and an \u{201c}Excellent\u{201d} grade on the latest inspection.")
-                    Toggle("Full history only", isOn: $filters.requireFullHistory)
-                        .help("Hide places first inspected after the lookback window began, such as newly opened restaurants.")
+                    Picker("Show", selection: $filters.show) {
+                        Text("Clean").tag(RestaurantFilters.Show.clean)
+                            .help("Graded \u{201c}Excellent\u{201d}, with no violations for the whole lookback window.")
+                        Text("Excellent").tag(RestaurantFilters.Show.excellent)
+                            .help("Graded \u{201c}Excellent\u{201d} on the latest inspection, including clean ones.")
+                        Text("All restaurants").tag(RestaurantFilters.Show.all)
+                    }
+                    .pickerStyle(.radioGroup)
                 }
 
                 Section("Risk Category") {
