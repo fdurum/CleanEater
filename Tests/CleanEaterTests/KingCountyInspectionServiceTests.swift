@@ -4,20 +4,54 @@ import XCTest
 final class KingCountyInspectionServiceTests: XCTestCase {
     private let baseURL = URL(string: "https://data.kingcounty.gov/resource/r878-4sxa.json")!
 
-    func testBuildURLEscapesSingleQuotesInName() throws {
+    func testBuildURLEscapesSingleQuotesInWhereClause() throws {
         let cutoff = Date(timeIntervalSince1970: 1_700_000_000) // fixed for a deterministic assertion
-        let url = try KingCountyInspectionService.buildURL(baseURL: baseURL, name: "O'Brien's Pub", since: cutoff, limit: 500)
+        let url = try KingCountyInspectionService.buildURL(
+            baseURL: baseURL,
+            whereClause: "upper(name) like upper('%O''Brien''s Pub%')",
+            since: cutoff,
+            limit: 500
+        )
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         let whereClause = components.queryItems?.first { $0.name == "$where" }?.value
-        XCTAssertEqual(whereClause, "upper(name) like upper('%O''Brien''s Pub%') AND inspection_date >= '2023-11-14T22:13:20'")
-    }
-
-    func testBuildURLRejectsEmptyName() {
-        XCTAssertThrowsError(try KingCountyInspectionService.buildURL(baseURL: baseURL, name: "   ", since: Date(), limit: 500))
+        XCTAssertEqual(whereClause, "(upper(name) like upper('%O''Brien''s Pub%')) AND inspection_date >= '2023-11-14T22:13:20'")
     }
 
     func testBuildURLRejectsNonPositiveLimit() {
-        XCTAssertThrowsError(try KingCountyInspectionService.buildURL(baseURL: baseURL, name: "Cafe", since: Date(), limit: 0))
+        XCTAssertThrowsError(try KingCountyInspectionService.buildURL(baseURL: baseURL, whereClause: "name = 'Cafe'", since: Date(), limit: 0))
+    }
+
+    func testFetchInspectionsMatchingNameRejectsEmptyName() async throws {
+        let service = KingCountyInspectionService()
+        do {
+            _ = try await service.fetchInspections(matchingName: "   ", since: Date(), limit: 500)
+            XCTFail("Expected an empty name to be rejected before any network call")
+        } catch KingCountyInspectionServiceError.invalidQuery {
+            // expected
+        }
+    }
+
+    func testFetchInspectionsZipCodesRejectsEmptyList() async throws {
+        let service = KingCountyInspectionService()
+        do {
+            _ = try await service.fetchInspections(zipCodes: [], since: Date(), limit: 500)
+            XCTFail("Expected an empty zip code list to be rejected before any network call")
+        } catch KingCountyInspectionServiceError.invalidQuery {
+            // expected
+        }
+    }
+
+    func testZipCodesWhereClauseIsBuiltAsAnInClause() throws {
+        let cutoff = Date(timeIntervalSince1970: 1_700_000_000)
+        let url = try KingCountyInspectionService.buildURL(
+            baseURL: baseURL,
+            whereClause: "zip_code in ('98105','98102')",
+            since: cutoff,
+            limit: 5000
+        )
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        let whereClause = components.queryItems?.first { $0.name == "$where" }?.value
+        XCTAssertEqual(whereClause, "(zip_code in ('98105','98102')) AND inspection_date >= '2023-11-14T22:13:20'")
     }
 
     func testDecodesInspectionRowsWithFractionalAndPlainDates() throws {

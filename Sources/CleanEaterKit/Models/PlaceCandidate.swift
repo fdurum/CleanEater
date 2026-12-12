@@ -28,9 +28,12 @@ public struct PlaceCandidate: Identifiable, Hashable, Sendable {
 /// `CleanEaterMapKit` implements this with `MKLocalSearch`; tests can supply a fake.
 public protocol PlaceSearching: Sendable {
     func search(query: String, near center: Coordinate, radiusMeters: Double) async throws -> [PlaceCandidate]
+}
 
-    /// Every food establishment in the area, with no text query — for "browse this
-    /// part of the map" rather than "search for X." `CleanEaterMapKit` implements this
-    /// with `MKLocalPointsOfInterestRequest` restricted to food-related categories.
-    func browseRestaurants(near center: Coordinate, radiusMeters: Double) async throws -> [PlaceCandidate]
+/// Turns a King County street address into a coordinate, so a business found via a
+/// King County query (which has no coordinates of its own) can still get a map pin.
+/// `CleanEaterMapKit`'s `GeocodingService` implements this with `CLGeocoder`; tests
+/// can supply a fake.
+public protocol AddressGeocoding: Sendable {
+    func coordinate(for address: String) async throws -> Coordinate
 }

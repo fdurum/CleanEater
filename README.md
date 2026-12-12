@@ -25,9 +25,23 @@ County's public Socrata API for its Food Establishment Inspection Data
    carried King County's "Excellent" grade.
 
 There's also a **Map** view (toggle in the toolbar) as an alternative to
-typing a cuisine/name: it shows every result as a pin with a clean/not-clean
-badge underneath, and a "Search This Area" button re-runs the search over
-whatever region you've panned/zoomed to.
+typing a cuisine/name. It queries King County directly rather than going
+through MapKit, so results aren't limited to what Apple's point-of-interest
+index happens to know about:
+
+1. "Search This Area" samples 5 points (the visible region's center plus its
+   four corners) and reverse-geocodes each to a zip code.
+2. `KingCountyInspectionService.fetchInspections(zipCodes:)` queries King
+   County for every business on file in those zip codes — one query, no
+   per-restaurant name search.
+3. `InspectionAggregator.groupedByBusiness` splits the (possibly thousands
+   of) rows that come back into one summary per business.
+4. Results are sorted clean-first, most-recently-inspected-first, and capped
+   at `ComplianceSearchService.maxBrowseResults` (40) — a dense zip code can
+   have hundreds of food establishments on file, and each shown result costs
+   one geocoding round-trip (King County has no coordinates of its own) to
+   place its pin. The banner shows "Showing 40 of 212 found" when the cap
+   kicks in.
 
 ## Project layout
 
@@ -117,11 +131,22 @@ anything looks off in Xcode's own project settings UI.
   new inspection yet. There's no false-*positive* case handled by name
   alone — the street-number check exists specifically to prevent chains from
   cross-matching each other.
-- **Map/browse mode is bounded by Apple's POI index and per-request result
-  caps.** `browseRestaurants` shows what `MKLocalPointsOfInterestRequest`
-  returns for the visible region, which won't include every business King
-  County has ever inspected (only what Apple Maps indexes), and a single
-  request is capped at some number of results — a dense downtown area may
-  need the region tiled into sub-requests and merged, which isn't
-  implemented yet. `RestaurantMapView.approximateRadiusMiles` is also a
-  rough estimate from the visible region's lat/lon span, not an exact fit.
+- **Map/browse mode's zip lookup is a sample, not a real area test.**
+  `MKCoordinateRegion.samplePoints` reverse-geocodes the visible region's
+  center and four corners to find which zip code(s) are in view. A zip code
+  that only clips a sliver of the visible area without touching one of
+  those 5 points can get missed entirely. The more correct version would
+  bundle real zip-boundary polygons and test them against the viewport —
+  a real chunk of added complexity that isn't justified until sampling
+  visibly misses areas in practice.
+- **Browse mode caps at `ComplianceSearchService.maxBrowseResults` (40) and
+  doesn't tile.** A single zip code can have several hundred food
+  establishments on file (schools, grocery stores, and mobile vendors
+  count too — King County's data isn't restaurants-only), and showing a
+  result costs a live geocode call since King County has no coordinates.
+  Rather than geocode everything, results are sorted clean-first/most-recent
+  first and only the top 40 are geocoded and shown; the banner says how many
+  were found in total. A genuinely exhaustive browse would need to bundle a
+  cached geocode of King County's full address list instead of doing it live
+  per search — the bulk-geocoding project this app was trying to avoid in
+  the first place.

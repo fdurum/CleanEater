@@ -2,9 +2,11 @@ import MapKit
 import SwiftUI
 
 /// Browse mode: shows every result as a pin with a clean/not-clean badge underneath,
-/// and lets the user re-run the search over whatever area they've panned/zoomed to
-/// (`ComplianceSearchService.browseCleanRestaurants`), independent of the cuisine/name
-/// search the Table view uses.
+/// and lets the user re-run the search over whatever area they've panned/zoomed to.
+/// "Search This Area" samples the visible region's center and corners, reverse-geocodes
+/// each to a zip code, and queries King County directly for those zip codes
+/// (`ComplianceSearchService.browseCleanRestaurants`) — no MapKit place search or name
+/// matching involved, independent of the cuisine/name search the Table view uses.
 struct RestaurantMapView: View {
     @ObservedObject var viewModel: SearchViewModel
     let results: [CleanRestaurantResult]
@@ -54,7 +56,17 @@ struct RestaurantMapView: View {
                         .foregroundStyle(.red)
                 }
             } else {
-                banner { searchThisAreaButton }
+                banner {
+                    HStack(spacing: 8) {
+                        searchThisAreaButton
+                        if let totalMatchCount = viewModel.browseTotalMatchCount, totalMatchCount > results.count {
+                            Divider().frame(height: 14)
+                            Text("Showing \(results.count) of \(totalMatchCount) found")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
         }
     }
@@ -70,9 +82,9 @@ struct RestaurantMapView: View {
     private var searchThisAreaButton: some View {
         Button {
             guard let visibleRegion else { return }
-            let center = Coordinate(latitude: visibleRegion.center.latitude, longitude: visibleRegion.center.longitude)
+            let samplePoints = visibleRegion.samplePoints
             Task {
-                await viewModel.browse(center: center, radiusMiles: visibleRegion.approximateRadiusMiles, lookbackYears: lookbackYears)
+                await viewModel.browse(sampleCoordinates: samplePoints, lookbackYears: lookbackYears)
             }
         } label: {
             if viewModel.isSearching {
@@ -109,15 +121,22 @@ private extension Coordinate {
 }
 
 private extension MKCoordinateRegion {
-    /// A rough radius covering the visible map area, for feeding back into
-    /// `ComplianceSearchService`'s radius-based search. Doesn't need to be exact —
-    /// just a reasonable stand-in for "whatever's on screen right now."
-    var approximateRadiusMiles: Double {
-        let metersPerDegreeLatitude = 111_320.0
-        let metersPerDegreeLongitude = metersPerDegreeLatitude * cos(center.latitude * .pi / 180)
-        let latSpanMeters = span.latitudeDelta * metersPerDegreeLatitude
-        let lonSpanMeters = span.longitudeDelta * metersPerDegreeLongitude
-        let radiusMeters = max(latSpanMeters, lonSpanMeters) / 2
-        return radiusMeters / 1609.34
+    /// The center plus the four corners of the visible region — reverse-geocoded to
+    /// find which zip code(s) are actually on screen, since King County's data has no
+    /// coordinates of its own to filter by. Sampling a handful of points rather than
+    /// doing a real polygon test against zip boundaries is an approximation: a zip
+    /// code that only clips a corner of the view without touching a sample point can
+    /// get missed.
+    var samplePoints: [Coordinate] {
+        let halfLat = span.latitudeDelta / 2
+        let halfLon = span.longitudeDelta / 2
+        let offsets: [(Double, Double)] = [
+            (0, 0),
+            (halfLat, halfLon), (halfLat, -halfLon),
+            (-halfLat, halfLon), (-halfLat, -halfLon),
+        ]
+        return offsets.map { latOffset, lonOffset in
+            Coordinate(latitude: center.latitude + latOffset, longitude: center.longitude + lonOffset)
+        }
     }
 }

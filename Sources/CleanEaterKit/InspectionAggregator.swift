@@ -37,8 +37,41 @@ public enum InspectionAggregator {
         )
     }
 
+    /// Splits a pool of rows spanning many different businesses (e.g. everything King
+    /// County has in a set of zip codes) into one `summarize` call per business, using
+    /// `businessID` to tell them apart — falling back to name+address for the rare row
+    /// missing one. Order is unspecified; callers sort as needed.
+    public static func groupedByBusiness(rows: [FoodEstablishmentInspection], since cutoff: Date) -> [GroupedInspection] {
+        Dictionary(grouping: rows, by: businessKey).values.map { groupRows in
+            let representative = groupRows.max { $0.inspectionDate < $1.inspectionDate } ?? groupRows[0]
+            return GroupedInspection(
+                name: representative.name,
+                address: representative.address,
+                city: representative.city,
+                summary: summarize(rows: groupRows, since: cutoff)
+            )
+        }
+    }
+
+    private static func businessKey(_ row: FoodEstablishmentInspection) -> String {
+        if let businessID = row.businessID, !businessID.isEmpty {
+            return businessID
+        }
+        return "\(row.name)|\(row.address ?? "")"
+    }
+
     private enum InspectionEventKey: Hashable {
         case serial(String)
         case dateAndType(date: Date, type: String)
     }
+}
+
+/// One business's rows, already narrowed out of a larger pool by `groupedByBusiness`,
+/// plus its compliance summary. Still needs a coordinate (from geocoding the address)
+/// before it can become a `PlaceCandidate`.
+public struct GroupedInspection: Sendable {
+    public let name: String
+    public let address: String?
+    public let city: String?
+    public let summary: RestaurantComplianceSummary
 }

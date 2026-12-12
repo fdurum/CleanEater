@@ -107,4 +107,31 @@ final class InspectionAggregatorTests: XCTestCase {
         XCTAssertFalse(summary.isClean)
     }
 
+    func testGroupedByBusinessSeparatesRowsByBusinessID() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", address: "1 Main St", inspectionDate: now, grade: "Excellent", businessID: "BIZ-1"),
+            FoodEstablishmentInspection(name: "B", address: "2 Main St", inspectionDate: now, violationDescription: "Minor", grade: "Good", businessID: "BIZ-2"),
+        ]
+        let grouped = InspectionAggregator.groupedByBusiness(rows: rows, since: cutoff)
+        XCTAssertEqual(grouped.count, 2)
+        XCTAssertEqual(Set(grouped.map(\.name)), ["A", "B"])
+        XCTAssertEqual(grouped.first { $0.name == "A" }?.summary.isClean, true)
+        XCTAssertEqual(grouped.first { $0.name == "B" }?.summary.isClean, false)
+    }
+
+    /// A row missing `businessID` entirely still groups correctly, falling back to
+    /// name+address rather than accidentally merging unrelated businesses.
+    func testGroupedByBusinessFallsBackToNameAndAddressWithoutBusinessID() {
+        let now = Date()
+        let cutoff = calendar.date(byAdding: .year, value: -2, to: now)!
+        let rows = [
+            FoodEstablishmentInspection(name: "A", address: "1 Main St", inspectionDate: now),
+            FoodEstablishmentInspection(name: "A", address: "1 Main St", inspectionDate: now, violationDescription: "Minor"),
+            FoodEstablishmentInspection(name: "A", address: "9 Other St", inspectionDate: now),
+        ]
+        let grouped = InspectionAggregator.groupedByBusiness(rows: rows, since: cutoff)
+        XCTAssertEqual(grouped.count, 2, "Same name at two different addresses are two different businesses")
+    }
 }

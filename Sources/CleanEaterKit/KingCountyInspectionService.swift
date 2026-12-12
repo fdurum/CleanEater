@@ -11,6 +11,13 @@ public protocol KingCountyInspectionServiceProtocol: Sendable {
     /// to be narrowed down with `RestaurantMatcher`, since name search can return
     /// multiple locations of a chain.
     func fetchInspections(matchingName name: String, since cutoff: Date, limit: Int) async throws -> [FoodEstablishmentInspection]
+
+    /// Fetches inspection rows for every business King County has on file in any of
+    /// `zipCodes`, inspected on or after `cutoff`. Unlike `matchingName`, this covers
+    /// every business in the area directly from King County's own data — no place
+    /// search or name matching involved — but rows for many different businesses come
+    /// back mixed together and still need grouping (see `InspectionAggregator`).
+    func fetchInspections(zipCodes: [String], since cutoff: Date, limit: Int) async throws -> [FoodEstablishmentInspection]
 }
 
 /// Client for King County's Socrata "Food Establishment Inspection Data" API
@@ -29,7 +36,28 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
     }
 
     public func fetchInspections(matchingName name: String, since cutoff: Date, limit: Int = 1000) async throws -> [FoodEstablishmentInspection] {
-        let url = try Self.buildURL(baseURL: baseURL, name: name, since: cutoff, limit: limit)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            throw KingCountyInspectionServiceError.invalidQuery
+        }
+        let escapedName = Self.soqlEscaped(trimmedName)
+        let whereClause = "upper(name) like upper('%\(escapedName)%')"
+        let url = try Self.buildURL(baseURL: baseURL, whereClause: whereClause, since: cutoff, limit: limit)
+        return try await fetch(url)
+    }
+
+    public func fetchInspections(zipCodes: [String], since cutoff: Date, limit: Int = 5000) async throws -> [FoodEstablishmentInspection] {
+        let trimmedZipCodes = zipCodes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !trimmedZipCodes.isEmpty else {
+            throw KingCountyInspectionServiceError.invalidQuery
+        }
+        let zipList = trimmedZipCodes.map { "'\(Self.soqlEscaped($0))'" }.joined(separator: ",")
+        let whereClause = "zip_code in (\(zipList))"
+        let url = try Self.buildURL(baseURL: baseURL, whereClause: whereClause, since: cutoff, limit: limit)
+        return try await fetch(url)
+    }
+
+    private func fetch(_ url: URL) async throws -> [FoodEstablishmentInspection] {
         let (data, response) = try await session.data(from: url)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw KingCountyInspectionServiceError.badResponse(statusCode: -1)
@@ -43,22 +71,20 @@ public final class KingCountyInspectionService: KingCountyInspectionServiceProto
     }
 
     /// Builds a SoQL query of the form:
-    /// `?$where=upper(name) like upper('%NAME%') AND inspection_date >= 'CUTOFF'&$limit=...&$order=inspection_date DESC`
-    static func buildURL(baseURL: URL, name: String, since cutoff: Date, limit: Int) throws -> URL {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty, limit > 0 else {
+    /// `?$where=(WHERE_CLAUSE) AND inspection_date >= 'CUTOFF'&$limit=...&$order=inspection_date DESC`
+    static func buildURL(baseURL: URL, whereClause: String, since cutoff: Date, limit: Int) throws -> URL {
+        guard limit > 0 else {
             throw KingCountyInspectionServiceError.invalidQuery
         }
 
-        let escapedName = soqlEscaped(trimmedName)
         let cutoffLiteral = floatingTimestampFormatter.string(from: cutoff)
-        let whereClause = "upper(name) like upper('%\(escapedName)%') AND inspection_date >= '\(cutoffLiteral)'"
+        let fullWhereClause = "(\(whereClause)) AND inspection_date >= '\(cutoffLiteral)'"
 
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw KingCountyInspectionServiceError.invalidQuery
         }
         components.queryItems = [
-            URLQueryItem(name: "$where", value: whereClause),
+            URLQueryItem(name: "$where", value: fullWhereClause),
             URLQueryItem(name: "$order", value: "inspection_date DESC"),
             URLQueryItem(name: "$limit", value: String(limit)),
         ]
