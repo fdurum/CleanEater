@@ -68,6 +68,7 @@ final class SearchViewModel: ObservableObject {
         ComplianceSearchService(
             placeSearch: placeSearch,
             inspectionService: KingCountyInspectionService(),
+            cuisineLookup: MapKitCuisineLookup(),
             lookbackYears: lookbackYears
         )
     }

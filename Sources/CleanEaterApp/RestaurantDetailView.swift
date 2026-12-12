@@ -61,7 +61,7 @@ struct RestaurantDetailView: View {
 
                 Spacer()
 
-                Text("Sources: King County Food Establishment Inspection Data; cuisine from OpenStreetMap")
+                Text("Sources: King County Food Establishment Inspection Data; cuisine from Apple Maps")
                     .font(.footnote)
                     .foregroundStyle(.tertiary)
             }
