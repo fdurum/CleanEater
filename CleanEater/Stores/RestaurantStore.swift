@@ -28,6 +28,17 @@ final class RestaurantStore {
     @ObservationIgnored private var indexByID: [Restaurant.ID: Int] = [:]
     @ObservationIgnored private var started = false
     @ObservationIgnored private var cuisineSearches: [String: Set<Restaurant.ID>] = [:]
+    @ObservationIgnored private var googleInFlight = Set<Restaurant.ID>()
+    @ObservationIgnored private var googleFailed = Set<Restaurant.ID>()
+    /// Set when Google refuses the key or the daily limit is reached, until the key changes.
+    @ObservationIgnored private var googleStopped = false
+
+    /// After a new key is entered in Settings.
+    func resetGoogleErrors() {
+        googleStopped = false
+        googleFailed = []
+        googleErrorMessage = nil
+    }
     @ObservationIgnored private let fileURL: URL?
 
     /// Check King County for new data this often.
@@ -114,27 +125,46 @@ final class RestaurantStore {
         }
     }
 
-    /// Fills in Google details for these restaurants, skipping ones already looked up.
-    func loadGoogleDetails(for ids: Set<Restaurant.ID>, apiKey: String) async {
-        guard !apiKey.isEmpty else { return }
-        let targets = ids.compactMap { restaurant($0) }.filter(\.needsGoogleLookup)
+    /// Fills in Google details for these restaurants, skipping ones already looked up,
+    /// being looked up, or that failed this session.
+    ///
+    /// The lookups run on their own rather than in the caller's task, so moving the map
+    /// doesn't cancel requests already sent (and paid for) before their answers are cached.
+    func loadGoogleDetails(for ids: Set<Restaurant.ID>, apiKey: String) {
+        guard !apiKey.isEmpty, !googleStopped else { return }
+        let targets = ids
+            .filter { !googleInFlight.contains($0) && !googleFailed.contains($0) }
+            .compactMap { restaurant($0) }
+            .filter(\.needsGoogleLookup)
         guard !targets.isEmpty else { return }
+        googleInFlight.formUnion(targets.map(\.id))
 
-        let error = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey) { id, details in
-            googleDetails[id] = details
-            if let index = indexByID[id] {
-                restaurants[index].google = details
-                revision += 1
+        Task {
+            var answered = Set<Restaurant.ID>()
+            let error = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey) { id, details in
+                answered.insert(id)
+                googleDetails[id] = details
+                if let index = indexByID[id] {
+                    restaurants[index].google = details
+                    revision += 1
+                }
+            }
+            let ids = Set(targets.map(\.id))
+            googleInFlight.subtract(ids)
+            // Don't keep retrying failures; they're tried again next launch.
+            googleFailed.formUnion(ids.subtracting(answered))
+            if let error {
+                googleStopped = true
+                googleErrorMessage = "Google details unavailable \u{2014} \(error.localizedDescription)"
             }
         }
-        googleErrorMessage = error.map { "Google details unavailable \u{2014} \($0.localizedDescription)" }
     }
 
     /// The King County restaurants Google says serve something ("pho") in an area. Their
     /// Google details are filled in along the way, so they aren't looked up again.
     /// Searches are remembered for this session, so panning back costs nothing.
     func restaurants(serving query: String, in bounds: GeoBounds, apiKey: String) async -> Set<Restaurant.ID>? {
-        guard !apiKey.isEmpty else { return nil }
+        guard !apiKey.isEmpty, !googleStopped else { return nil }
         let key = Self.cuisineSearchKey(query, bounds)
         if let cached = cuisineSearches[key] { return cached }
         let found: [GooglePlaces.FoundPlace]
@@ -143,6 +173,7 @@ final class RestaurantStore {
             googleErrorMessage = nil
         } catch {
             googleErrorMessage = "Google search unavailable \u{2014} \(error.localizedDescription)"
+            if (error as? GooglePlacesError)?.stopsEverything == true { googleStopped = true }
             return nil
         }
 

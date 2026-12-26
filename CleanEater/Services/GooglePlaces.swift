@@ -61,7 +61,7 @@ struct GooglePlaces: Sendable {
                 switch outcome {
                 case .success(let details):
                     receive(id, details)
-                case .failure(let error as GooglePlacesError) where error.isKeyProblem:
+                case .failure(let error as GooglePlacesError) where error.stopsEverything:
                     group.cancelAll()
                     return error
                 case .failure:
@@ -170,6 +170,7 @@ struct GooglePlaces: Sendable {
     }
 
     private func send(_ body: some Encodable, fieldMask: String) async throws -> SearchResponse {
+        guard GoogleUsage.spend() else { throw GooglePlacesError.dailyLimitReached }
         var request = URLRequest(url: Self.endpoint, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -278,8 +279,49 @@ struct GooglePlacesError: LocalizedError {
         "Google Places error \(statusCode)" + (message.map { ": \($0)" } ?? "")
     }
 
-    /// The key is missing, wrong, or not allowed to use Places — retrying won't help.
-    var isKeyProblem: Bool { [400, 401, 403].contains(statusCode) }
+    /// The key is missing, wrong or not allowed to use Places, or a daily limit is
+    /// reached: retrying won't help.
+    var stopsEverything: Bool { [400, 401, 403, 429].contains(statusCode) }
+
+    static let dailyLimitReached = GooglePlacesError(
+        statusCode: 429,
+        message: "CleanEater stopped at its limit of \(GoogleUsage.dailyLimit) Google requests today"
+    )
+}
+
+/// Counts Google requests per day and refuses any past a hard limit, so a bug or a
+/// zoomed-out map can never run up a large bill.
+enum GoogleUsage {
+    static let dailyLimit = 300
+    private static let lock = NSLock()
+    private static let dayKey = "googleUsageDay"
+    private static let countKey = "googleUsageCount"
+
+    /// Requests made today.
+    static var today: Int {
+        lock.withLock {
+            UserDefaults.standard.string(forKey: dayKey) == currentDay ? UserDefaults.standard.integer(forKey: countKey) : 0
+        }
+    }
+
+    /// Counts one request, or returns false if today's limit is reached.
+    static func spend() -> Bool {
+        lock.withLock {
+            let defaults = UserDefaults.standard
+            let day = currentDay
+            var count = defaults.string(forKey: dayKey) == day ? defaults.integer(forKey: countKey) : 0
+            guard count < dailyLimit else { return false }
+            count += 1
+            defaults.set(day, forKey: dayKey)
+            defaults.set(count, forKey: countKey)
+            return true
+        }
+    }
+
+    private static var currentDay: String {
+        let components = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return "\(components.year ?? 0)-\(components.month ?? 0)-\(components.day ?? 0)"
+    }
 }
 
 /// Google answers on disk, keyed by King County business ID.

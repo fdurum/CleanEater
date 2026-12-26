@@ -20,6 +20,9 @@ struct ContentView: View {
     /// The restaurants Google says serve `servingQuery` in the area searched.
     @State private var servingIDs: Set<Restaurant.ID> = []
     @State private var isSearchingGoogle = false
+    /// The area Google was asked about, fixed when Return is pressed: moving the map
+    /// afterwards doesn't ask Google again (each search is up to three paid requests).
+    @State private var servingSearchBounds: GeoBounds?
     @State private var selection: Set<Restaurant.ID> = []
     @State private var showInspector = false
     @State private var sortOrder: [KeyPathComparator<Restaurant>] = []
@@ -59,7 +62,7 @@ struct ContentView: View {
                 servingIDs = []
             }
         }
-        .task(id: ServingSearch(query: servingQuery, bounds: servingBounds, keyRevision: googleKeyRevision)) {
+        .task(id: ServingSearch(query: servingQuery, bounds: servingSearchBounds, keyRevision: googleKeyRevision)) {
             await runServingSearch()
         }
         .navigationTitle("CleanEater")
@@ -75,6 +78,7 @@ struct ContentView: View {
         }
         .onChange(of: googleKeyRevision) {
             hasGoogleKey = !GooglePlacesKey.load().isEmpty
+            store.resetGoogleErrors()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await store.syncIfStale() }
@@ -87,7 +91,10 @@ struct ContentView: View {
             pins.update(using: { store.restaurant($0) })
         }
         .task(id: GoogleLookup(ids: googleLookupIDs, keyRevision: googleKeyRevision)) {
-            await store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load())
+            // Wait for the map to settle, so passing over an area doesn't look it up.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load())
         }
         .task(id: GoogleLookup(ids: pins.ids, keyRevision: googleKeyRevision)) {
             await pins.loadGoogleDetails(apiKey: GooglePlacesKey.load())
@@ -174,12 +181,13 @@ struct ContentView: View {
         let query = nameQuery.trimmingCharacters(in: .whitespaces)
         guard query.count >= 2 else { return }
         servingQuery = query
+        servingSearchBounds = servingBounds
     }
 
-    /// Re-run when the query, the area or the key changes; panning with a search active
-    /// asks Google again (up to three requests), except for areas already searched.
+    /// Runs when Return is pressed (or the key changes). To search a new area, move the
+    /// map and press Return again; areas already searched this session cost nothing.
     private func runServingSearch() async {
-        guard let query = servingQuery, let bounds = servingBounds, hasGoogleKey else {
+        guard let query = servingQuery, let bounds = servingSearchBounds, hasGoogleKey else {
             servingIDs = []
             return
         }
@@ -203,17 +211,26 @@ struct ContentView: View {
         }
     }
 
-    /// Google is only asked about clean restaurants in the visible map area, plus whatever
-    /// is selected. Pins are looked up separately.
+    /// Google is asked about whatever is selected, plus, when the map is zoomed in to a
+    /// neighbourhood, the clean restaurants nearest its center, at most `maxAreaLookups`.
+    /// Pins are looked up separately. Zoomed out, nothing is looked up automatically:
+    /// a city's worth of clean restaurants would be over a thousand paid requests.
     private var googleLookupIDs: Set<Restaurant.ID> {
         var ids = selection
-        if let bounds = visibleRegion?.bounds {
-            for restaurant in store.restaurants where restaurant.inspections.isClean && bounds.contains(restaurant.coordinate) {
-                ids.insert(restaurant.id)
-            }
-        }
+        guard let region = visibleRegion, region.span.latitudeDelta <= Self.maxLookupSpan else { return ids }
+        let bounds = region.bounds
+        let center = Coordinate(latitude: region.center.latitude, longitude: region.center.longitude)
+        let nearest = store.restaurants
+            .filter { $0.inspections.isClean && bounds.contains($0.coordinate) }
+            .sorted { $0.coordinate.distance(to: center) < $1.coordinate.distance(to: center) }
+            .prefix(Self.maxAreaLookups)
+        ids.formUnion(nearest.map(\.id))
         return ids
     }
+
+    /// About 4 km top to bottom.
+    private static let maxLookupSpan = 0.04
+    private static let maxAreaLookups = 40
 
     /// The restaurants for some IDs, from King County's data or the pins.
     private func restaurants(_ ids: Set<Restaurant.ID>) -> [Restaurant] {
