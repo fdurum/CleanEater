@@ -16,6 +16,13 @@ struct CleanEaterApp: App {
                 .environment(pins)
         }
 
+        Window("Saved Google Places", id: GoogleCacheView.windowID) {
+            GoogleCacheView()
+                .frame(minWidth: 700, minHeight: 360)
+                .environment(store)
+                .environment(pins)
+        }
+
         Settings {
             SettingsView()
         }

@@ -6,6 +6,8 @@ struct Sidebar: View {
     @Bindable var filters: RestaurantFilters
     let pins: PinnedStore
     let share: (Set<Restaurant.ID>) -> SharedRestaurants
+    @AppStorage(SettingsKey.googleLookups) private var googleLookups = true
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         List(selection: sourceSelection) {
@@ -60,6 +62,13 @@ struct Sidebar: View {
             }
             // Pinned restaurants are always shown, so the filters don't apply to them.
             .disabled(source == .pinned)
+
+            Section("Google Lookups") {
+                Toggle("Look up on Google", isOn: $googleLookups)
+                    .help("Off, nothing is sent to Google (which charges per request). Cuisine, rating and price already saved still show.")
+                Button("Show Saved Places\u{2026}") { openWindow(id: GoogleCacheView.windowID) }
+                    .buttonStyle(.link)
+            }
         }
         .listStyle(.sidebar)
     }

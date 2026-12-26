@@ -21,6 +21,7 @@
 		189D5A826456207AEA8EB8E0 /* RestaurantStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3FB00170F0689459E35B4D8 /* RestaurantStore.swift */; };
 		77593201FDD40F7C40B6B030 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F5083678AC5D3A34238E4A1 /* ContentView.swift */; };
 		B57D85F0A5DB324F95AE2CFD /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C4CF1EB2F47AD59E438154 /* Format.swift */; };
+		4C245705BCE3D656153B9ADF /* GoogleCacheView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C5C05E6F1EEDEEC8A639F8 /* GoogleCacheView.swift */; };
 		67E724F26404A6E3BDAA697D /* RestaurantDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C53E5EDE9046AEBB14AA25C /* RestaurantDetailView.swift */; };
 		5AA2F773E3692E13F3405094 /* RestaurantMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */; };
 		F9647853617882A8B706BAD0 /* RestaurantTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */; };
@@ -46,6 +47,7 @@
 		B3FB00170F0689459E35B4D8 /* RestaurantStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantStore.swift; sourceTree = "<group>"; };
 		6F5083678AC5D3A34238E4A1 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		C8C4CF1EB2F47AD59E438154 /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
+		F7C5C05E6F1EEDEEC8A639F8 /* GoogleCacheView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleCacheView.swift; sourceTree = "<group>"; };
 		7C53E5EDE9046AEBB14AA25C /* RestaurantDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantDetailView.swift; sourceTree = "<group>"; };
 		7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantMapView.swift; sourceTree = "<group>"; };
 		4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestaurantTable.swift; sourceTree = "<group>"; };
@@ -113,6 +115,7 @@
 			children = (
 				6F5083678AC5D3A34238E4A1 /* ContentView.swift */,
 				C8C4CF1EB2F47AD59E438154 /* Format.swift */,
+				F7C5C05E6F1EEDEEC8A639F8 /* GoogleCacheView.swift */,
 				7C53E5EDE9046AEBB14AA25C /* RestaurantDetailView.swift */,
 				7B55B8DE2BF4161C36B8C9F8 /* RestaurantMapView.swift */,
 				4E71FCD3F6F08A40484EA54D /* RestaurantTable.swift */,
@@ -235,6 +238,7 @@
 				189D5A826456207AEA8EB8E0 /* RestaurantStore.swift in Sources */,
 				77593201FDD40F7C40B6B030 /* ContentView.swift in Sources */,
 				B57D85F0A5DB324F95AE2CFD /* Format.swift in Sources */,
+				4C245705BCE3D656153B9ADF /* GoogleCacheView.swift in Sources */,
 				67E724F26404A6E3BDAA697D /* RestaurantDetailView.swift in Sources */,
 				5AA2F773E3692E13F3405094 /* RestaurantMapView.swift in Sources */,
 				F9647853617882A8B706BAD0 /* RestaurantTable.swift in Sources */,

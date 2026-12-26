@@ -9,6 +9,8 @@ enum SettingsKey {
     static let googlePlacesKeyRevision = "googlePlacesKeyRevision"
     /// What the window shows: the searched area or the pinned restaurants.
     static let source = "source"
+    /// Whether the app may send requests to Google. Off, only saved answers are shown.
+    static let googleLookups = "googleLookups"
 }
 
 /// What the window shows, chosen in the sidebar: what's in the visible map area, all of

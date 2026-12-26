@@ -130,8 +130,8 @@ final class RestaurantStore {
     ///
     /// The lookups run on their own rather than in the caller's task, so moving the map
     /// doesn't cancel requests already sent (and paid for) before their answers are cached.
-    func loadGoogleDetails(for ids: Set<Restaurant.ID>, apiKey: String) {
-        guard !apiKey.isEmpty, !googleStopped else { return }
+    func loadGoogleDetails(for ids: Set<Restaurant.ID>, apiKey: String, allowNetwork: Bool = true) {
+        guard !allowNetwork || (!apiKey.isEmpty && !googleStopped) else { return }
         let targets = ids
             .filter { !googleInFlight.contains($0) && !googleFailed.contains($0) }
             .compactMap { restaurant($0) }
@@ -141,7 +141,7 @@ final class RestaurantStore {
 
         Task {
             var answered = Set<Restaurant.ID>()
-            let error = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey) { id, details in
+            let error = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey, allowNetwork: allowNetwork) { id, details in
                 answered.insert(id)
                 googleDetails[id] = details
                 if let index = indexByID[id] {
@@ -151,8 +151,9 @@ final class RestaurantStore {
             }
             let ids = Set(targets.map(\.id))
             googleInFlight.subtract(ids)
-            // Don't keep retrying failures; they're tried again next launch.
-            googleFailed.formUnion(ids.subtracting(answered))
+            // Don't keep retrying failures; they're tried again next launch. With lookups
+            // off, nothing failed: there just wasn't a saved answer.
+            if allowNetwork { googleFailed.formUnion(ids.subtracting(answered)) }
             if let error {
                 googleStopped = true
                 googleErrorMessage = "Google details unavailable \u{2014} \(error.localizedDescription)"

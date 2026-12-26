@@ -11,6 +11,7 @@ struct ContentView: View {
     @AppStorage(SettingsKey.lookbackYears) private var lookbackYears = SettingsDefault.lookbackYears
     @AppStorage(SettingsKey.googlePlacesKeyRevision) private var googleKeyRevision = ""
     @AppStorage(SettingsKey.source) private var source: RestaurantSource = .area
+    @AppStorage(SettingsKey.googleLookups) private var googleLookups = true
 
     @State private var viewMode: ViewMode = .map
     /// The toolbar search field: narrows what's shown as you type.
@@ -90,14 +91,17 @@ struct ContentView: View {
             store.setLookbackYears(lookbackYears)
             pins.update(using: { store.restaurant($0) })
         }
-        .task(id: GoogleLookup(ids: googleLookupIDs, keyRevision: googleKeyRevision)) {
+        .task(id: GoogleLookup(ids: googleLookupIDs, keyRevision: googleKeyRevision, enabled: googleLookups)) {
             // Wait for the map to settle, so passing over an area doesn't look it up.
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load())
+            store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load(), allowNetwork: googleLookups)
         }
-        .task(id: GoogleLookup(ids: pins.ids, keyRevision: googleKeyRevision)) {
-            await pins.loadGoogleDetails(apiKey: GooglePlacesKey.load())
+        .task(id: GoogleLookup(ids: pins.ids, keyRevision: googleKeyRevision, enabled: googleLookups)) {
+            await pins.loadGoogleDetails(apiKey: GooglePlacesKey.load(), allowNetwork: googleLookups)
+        }
+        .onChange(of: googleLookups) { _, enabled in
+            if enabled { store.resetGoogleErrors() }
         }
     }
 
@@ -187,7 +191,7 @@ struct ContentView: View {
     /// Runs when Return is pressed (or the key changes). To search a new area, move the
     /// map and press Return again; areas already searched this session cost nothing.
     private func runServingSearch() async {
-        guard let query = servingQuery, let bounds = servingSearchBounds, hasGoogleKey else {
+        guard let query = servingQuery, let bounds = servingSearchBounds, hasGoogleKey, googleLookups else {
             servingIDs = []
             return
         }
@@ -207,7 +211,7 @@ struct ContentView: View {
             } label: {
                 Label("Find Places Serving \u{201c}\(query)\u{201d}", systemImage: "fork.knife")
             }
-            .disabled(!hasGoogleKey)
+            .disabled(!hasGoogleKey || !googleLookups)
         }
     }
 
@@ -431,6 +435,7 @@ struct ContentView: View {
             guard store.hasData else { return nil }
             if let error = store.syncError { return "Couldn\u{2019}t update King County data: \(error)" }
             if let error = store.googleErrorMessage { return error }
+            if !googleLookups { return "Google lookups are off \u{2014} showing only saved cuisine, rating and price." }
             return hasGoogleKey ? nil : "Add a Google Places API key in Settings (\u{2318},) to see cuisine, rating and price."
         }()
         if let message {
@@ -505,6 +510,7 @@ struct ContentView: View {
     private struct GoogleLookup: Equatable {
         let ids: Set<Restaurant.ID>
         let keyRevision: String
+        let enabled: Bool
     }
 
     private enum ViewMode: String, CaseIterable, Identifiable {

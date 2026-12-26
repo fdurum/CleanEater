@@ -24,10 +24,11 @@ struct GooglePlaces: Sendable {
     let apiKey: String
     var session: URLSession = .shared
 
-    func details(for restaurant: Restaurant) async throws -> GoogleDetails {
+    func details(for restaurant: Restaurant, allowNetwork: Bool = true) async throws -> GoogleDetails {
         if let cached = await GoogleDetailsCache.shared.details(for: restaurant) {
             return cached
         }
+        guard allowNetwork else { throw CancellationError() }
         let details = try await fetchDetails(for: restaurant)
         await GoogleDetailsCache.shared.store(details, for: restaurant.id)
         return details
@@ -40,6 +41,7 @@ struct GooglePlaces: Sendable {
     static func loadDetails(
         for restaurants: [Restaurant],
         apiKey: String,
+        allowNetwork: Bool = true,
         receive: (Restaurant.ID, GoogleDetails) -> Void
     ) async -> GooglePlacesError? {
         let places = GooglePlaces(apiKey: apiKey)
@@ -48,7 +50,7 @@ struct GooglePlaces: Sendable {
             func startNext() -> Bool {
                 guard let restaurant = pending.popFirst() else { return false }
                 group.addTask {
-                    do { return (restaurant.id, .success(try await places.details(for: restaurant))) }
+                    do { return (restaurant.id, .success(try await places.details(for: restaurant, allowNetwork: allowNetwork))) }
                     catch { return (restaurant.id, .failure(error)) }
                 }
                 return true
@@ -327,7 +329,7 @@ enum GoogleUsage {
 /// Google answers on disk, keyed by King County business ID.
 actor GoogleDetailsCache {
     static let shared = GoogleDetailsCache()
-    private static let maxAge: TimeInterval = 30 * 24 * 60 * 60
+    static let maxAge: TimeInterval = 30 * 24 * 60 * 60
 
     private struct Entry: Codable {
         let details: GoogleDetails
@@ -348,6 +350,21 @@ actor GoogleDetailsCache {
            let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
             entries = saved.filter { $0.value.fetched.timeIntervalSinceNow > -Self.maxAge }
         }
+    }
+
+    struct SavedAnswer: Identifiable, Sendable {
+        let id: String
+        let details: GoogleDetails
+        let fetched: Date
+        var expires: Date { fetched.addingTimeInterval(GoogleDetailsCache.maxAge) }
+    }
+
+    /// Every saved answer that hasn't expired, newest first.
+    func allAnswers() -> [SavedAnswer] {
+        entries
+            .filter { $0.value.fetched.timeIntervalSinceNow > -Self.maxAge }
+            .map { SavedAnswer(id: $0.key, details: $0.value.details, fetched: $0.value.fetched) }
+            .sorted { $0.fetched > $1.fetched }
     }
 
     func details(for restaurant: Restaurant) -> GoogleDetails? {
