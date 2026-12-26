@@ -61,17 +61,25 @@ final class PinnedStore {
     }
 
     /// Fills in Google details for pins that don't have them yet.
-    func loadGoogleDetails(apiKey: String, allowNetwork: Bool = true) async {
+    /// Runs on its own rather than in the caller's task, so nothing cancels requests
+    /// already sent (and paid for) before their answers are saved.
+    func loadGoogleDetails(apiKey: String, allowNetwork: Bool = true) {
         guard !allowNetwork || !apiKey.isEmpty else { return }
-        let targets = restaurants.filter(\.needsGoogleLookup)
+        let targets = restaurants.filter { $0.needsGoogleLookup && !googleInFlight.contains($0.id) }
         guard !targets.isEmpty else { return }
-        _ = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey, allowNetwork: allowNetwork) { id, details in
-            if let index = restaurants.firstIndex(where: { $0.id == id }) {
-                restaurants[index].google = details
+        googleInFlight.formUnion(targets.map(\.id))
+        Task {
+            _ = await GooglePlaces.loadDetails(for: targets, apiKey: apiKey, allowNetwork: allowNetwork) { id, details in
+                if let index = restaurants.firstIndex(where: { $0.id == id }) {
+                    restaurants[index].google = details
+                }
             }
+            googleInFlight.subtract(targets.map(\.id))
+            save()
         }
-        save()
     }
+
+    @ObservationIgnored private var googleInFlight = Set<Restaurant.ID>()
 
     private func replace(with newValue: [Restaurant], save shouldSave: Bool = true) {
         restaurants = newValue

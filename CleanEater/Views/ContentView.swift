@@ -98,7 +98,7 @@ struct ContentView: View {
             store.loadGoogleDetails(for: googleLookupIDs, apiKey: GooglePlacesKey.load(), allowNetwork: googleLookups)
         }
         .task(id: GoogleLookup(ids: pins.ids, keyRevision: googleKeyRevision, enabled: googleLookups)) {
-            await pins.loadGoogleDetails(apiKey: GooglePlacesKey.load(), allowNetwork: googleLookups)
+            pins.loadGoogleDetails(apiKey: GooglePlacesKey.load(), allowNetwork: googleLookups)
         }
         .onChange(of: googleLookups) { _, enabled in
             if enabled { store.resetGoogleErrors() }

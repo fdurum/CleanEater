@@ -170,7 +170,9 @@ final class RestaurantStore {
         if let cached = cuisineSearches[key] { return cached }
         let found: [GooglePlaces.FoundPlace]
         do {
-            found = try await GooglePlaces(apiKey: apiKey).places(serving: query, in: bounds)
+            // Not cancelled with the caller: pages Google has returned are paid for, so
+            // they're always kept, even if the search text changes meanwhile.
+            found = try await Task { try await GooglePlaces(apiKey: apiKey).places(serving: query, in: bounds) }.value
             googleErrorMessage = nil
         } catch {
             googleErrorMessage = "Google search unavailable \u{2014} \(error.localizedDescription)"
